@@ -1162,6 +1162,7 @@ const CHECKS = [
   { name: 'match-transport', match: 'transport', slow: true },
   { name: 'match-ranked', match: 'ranked', slow: true },
   { name: 'match-background', match: 'background', slow: true },
+  { name: 'match-battery-tie', match: 'battery', slow: true },
 ];
 
 // ------------------------------------------------------------------ setup
@@ -1625,6 +1626,38 @@ async function match(kind) {
           `${label}: the server counts it once, for both: Crusher ${before[0].win}-${before[0].lose} -> ${after[0].win}-${after[0].lose}, Rival ${before[1].win}-${before[1].lose} -> ${after[1].win}-${after[1].lose}`],
       );
     }
+    return { ok: checks.every((c) => c[0]), out: checks.map(([good, what]) => `  ${good ? 'ok  ' : 'FAIL'} ${what}`).join('\n') };
+  }
+  if (kind === 'battery') {
+    // Both batteries flat end the round in a draw (gBatt: each side counts its own flat
+    // battery and the opponent's nobatt message). A robot already flat that spends energy
+    // again (up and down held together) counted again: alone it made a draw, and counted
+    // twice in one frame after the opponent it jumped gBatt past 2, so no draw ever came.
+    // arenaFixes.batteryTie counts each robot once (?quirks=batt: the last check fails, gBatt stuck at 3).
+    const own = `const b = [10, 20].map((n) => __player.sprite(n).scriptInstanceList.find((x) => x.spendEnergy)).find((x) => x?.robotNumber === 1)`;
+    // Driven flat: a sliver of energy and the forward key held.
+    const flat = (who) => `${who}|(() => { ${own}; b.damageStatus.prop('energy', 0.01); b.keyPressed('00100000', 0); return b.sp; })()|3000`;
+    // Flat counted twice in one frame, as up and down held together count it.
+    const twice = (who) => `${who}|(() => { ${own}; b.damageStatus.prop('energy', 0.01); b.spendEnergy(1e6); b.spendEnergy(1); return b.sp; })()|3000`;
+    const report = (who) => `${who}|'state=' + String(__player.frameScript?.state) + ' result=' + String(__player.globals.gMatchResult) + ' batt=' + __player.globals.gBatt|100`;
+    const lose = `client|(() => { ${own}; b.MakeLoser(); return b.sp; })()|8000`;
+    const again = [`host|__player.sendSprite(0, 'sendRev', 'PLAY AGAIN?')|1500`, `client|__player.sendSprite(0, 'sendRev', 'OK')|14000`];
+    const steps = [
+      flat('client'), report('host'), report('client'), twice('client'), report('host'), report('client'), lose, ...again,
+      report('host'), report('client'), flat('host'), report('host'), report('client'), twice('client'), report('host'), report('client'),
+    ];
+    const r = await arenaMatch('match-battery-tie', { SECONDS: '14', STEP: steps.join('§') });
+    const res = [...r.out.matchAll(/^step (?:host|client) .* => "?([^"\n]*)"?$/gm)].map((m) => m[1]);
+    const val = (i) => res[i] ?? '';
+    const both = (i, want) => new RegExp(`result=#?${want}`).test(val(i)) && new RegExp(`result=#?${want}`).test(val(i + 1));
+    const checks = [
+      [started(startStates(r.out)), 'match started'],
+      [both(1, 'nada'), `one battery flat: the round goes on (${val(1)} | ${val(2)})`],
+      [both(4, 'nada'), `the flat robot counted again: still no draw (${val(4)} | ${val(5)})`],
+      [both(9, 'nada'), `rematch: a fresh round (${val(9)} | ${val(10)})`],
+      [both(12, 'nada'), `rematch, the host's battery flat: the round goes on (${val(12)} | ${val(13)})`],
+      [both(15, 'tie'), `then the client's, counted twice in one frame: a draw on both sides (${val(15)} | ${val(16)})`],
+    ];
     return { ok: checks.every((c) => c[0]), out: checks.map(([good, what]) => `  ${good ? 'ok  ' : 'FAIL'} ${what}`).join('\n') };
   }
   if (kind === 'ranked') {

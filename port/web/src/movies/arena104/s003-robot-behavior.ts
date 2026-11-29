@@ -19,6 +19,7 @@ import { calculateMaxSpeed } from '../robotwars/s013-robot-descriptions';
 import { playsound } from '../robotwars/s030-soundscript';
 import { updateRobotTexture } from '../robotwars/s006-3d-scripts';
 import { FindLineIntersection, PointToVector, VectorToPoint, getOrtoDist, rankatspel } from './s006-arena-3d';
+import { arenaFixes } from './enhancements';
 import { eq, n, pget, pset, sp as spProp, setSp, world } from './util';
 
 // global gRobot1, gRobot2, gCamera, gPlayerNumber, muInstance, gUseUDP, gWinnerID,
@@ -228,7 +229,9 @@ export class RobotBehavior extends Behavior {
       if (this.robotNumber === 1) {
         pset(ds, 'energy', 0);
         this.state = s('battery');
-        G.gBatt = n(G.gBatt) + 1;
+        // arenaFixes.batteryTie: this robot counts once per round (bit 1), and tells the opponent once.
+        if (arenaFixes.batteryTie && n(G.gBatt) & 1) return;
+        G.gBatt = arenaFixes.batteryTie ? n(G.gBatt) | 1 : n(G.gBatt) + 1;
         if (G.gGamePlace !== s('backyard')) {
           G.muInstance.sendNetMessage(
             propList(s('recipients'), G.gOpponent, s('subject'), 'nobatt', s('content'), propList(s('checksum'), random(10000)), s('udp'), G.gUseUDP),

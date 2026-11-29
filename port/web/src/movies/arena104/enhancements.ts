@@ -51,6 +51,13 @@
 //   does, with a line in the chat saying why, and reports it lost, confirming the
 //   opponent's walkover. A hidden desktop tab keeps playing (above), so neither happens
 //   to it while its connection lasts (?quirks=away restores the original).
+// - A draw when both batteries are flat: the original counts flat batteries in gBatt
+//   (each side its own, and the opponent's "nobatt" message) and calls the round a draw
+//   at exactly 2. A robot already flat counts again whenever it spends more energy in
+//   the same frame (up and down held together as the battery runs out), so gBatt could
+//   jump past 2 and the draw never came, or reach 2 with one robot flat. The port counts
+//   each robot once per round: gBatt holds bit 1 for this robot, bit 2 for the opponent,
+//   and the draw comes at 3 (?quirks=batt restores the original).
 
 import { BitmapMember, STAGE_H, STAGE_W, bootHooks, member, mutedSounds, sound, type Player, type Sprite } from '../../director';
 import { install3d, Shockwave3dMember, type ViewRect } from '../../director/s3d';
@@ -75,6 +82,7 @@ export const arenaFixes = {
   flameForward: setting('flame'),
   bothReport: !quirks.includes('results'),
   awayLoss: !quirks.includes('away'),
+  batteryTie: !quirks.includes('batt'),
 };
 if (!arenaFixes.ambient) mutedSounds.add('ambient sound');
 onSettingChange('smooth', (v) => (arenaView.smooth = v));

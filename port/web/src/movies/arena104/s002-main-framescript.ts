@@ -371,7 +371,8 @@ export class MainFramescript {
     mu().checkNetMessages(20);
     this.pCounter = add(this.pCounter, 1);
     this.checkTempo();
-    if (eq(G.gBatt, 2)) {
+    // arenaFixes.batteryTie: both robots' bits set, however often either was counted.
+    if (arenaFixes.batteryTie ? n(G.gBatt) === 3 : eq(G.gBatt, 2)) {
       G.gMatchResult = s('tie');
       this.makeTie();
       G.gBatt = 0;
@@ -787,7 +788,7 @@ export class MainFramescript {
         setSp(csp, 'prestate', s('over'));
       }
     } else if (eq(subject, 'nobatt')) {
-      G.gBatt = n(G.gBatt) + 1;
+      G.gBatt = arenaFixes.batteryTie ? n(G.gBatt) | 2 : n(G.gBatt) + 1;
       sendSprite(this.opponentSp, s('battery'));
     } else if (eq(subject, 'ConnectionProblem') || eq(subject, 'aborted')) {
       // No case handles #problem: the match just stops updating.
