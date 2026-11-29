@@ -46,6 +46,11 @@ PORT=8091 npm start          # the game server
 (cd port/web && npm install && npm run dev)   # the port: http://127.0.0.1:8092
 ```
 
+If `scripts/fetch-game.sh` can't download the game files, fetch
+`https://robotrage.pro/robotrage.zip` some other way (a browser, another network) and
+put it at `.cache/download/robotrage.zip`; the script then skips the download and
+checks the hash.
+
 The dev server talks to the game server on port 8091 (`RR_SERVER` changes that).
 Accounts and robots are stored in `data/db.json`.
 
