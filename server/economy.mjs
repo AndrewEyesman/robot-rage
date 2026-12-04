@@ -8,7 +8,7 @@
 //   - buying a part costs its price (`pris`, robotwars script 49, mirrored below);
 //     a Super Pack's seven parts bought together cost 2100 (the port's credits
 //     for super weapons, factory0604/enhancements.ts);
-//   - selling a part gives 90% of its price, truncated (RegisterSale, robotwars 17);
+//   - selling a part gives 90% of its price, rounded (RegisterSale, robotwars 17);
 //   - installing and removing parts is free (the parts stay the robot's);
 //   - prizes and admin grants come from the server only (`credits`, below).
 //
@@ -43,8 +43,8 @@ export const SUPER_PACKS = {
   p2: { contents: ["v31", "v32", "v33", "v34", "v35", "v36", "v37"], price: 2100 },
 };
 
-/** RegisterSale: integer(float(pris) * 0.9), and Lingo's integer() of a float truncates. */
-export const saleValue = (part) => Math.trunc(PARTS[part].pris * 0.9);
+/** RegisterSale: integer(float(pris) * 0.9), and Lingo's integer() rounds a float (75's 67.5 is 68). */
+export const saleValue = (part) => Math.round(PARTS[part].pris * 0.9);
 
 /** robotwars clearRobotProplist: what a never-saved robot starts as (the client fills it in). */
 export const EMPTY_ROBOT = { money: 50, parts: ["r1", "h2", "ma1", "b1"] };

@@ -158,7 +158,7 @@ aren't kept). `scripts/moderate.mjs record` and `reports` show both (below).
 **Money and parts** (`server/economy.mjs`). The server keeps each robot's ledger (its
 money and the parts it owns) and checks every save (`setrobot`) against it, with the
 game's own prices: a part costs its price, a Super Pack's seven parts 2100, a part sells
-for 90% of its price (truncated), installing and removing is free. A save whose parts
+for 90% of its price (rounded), installing and removing is free. A save whose parts
 can't be paid for, or whose installed parts break the workshop's rules (one chassis,
 engine, tower and set of wheels, two batteries, each weapon once, one tower weapon and
 only with a tower), is refused. Money above what legal buying and selling allow is cut to

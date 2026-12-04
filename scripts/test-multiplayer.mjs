@@ -505,40 +505,40 @@ try {
     assert.equal(prop(await save(a, {}), "money"), "50");
     // Buy the Dagger (10) and the Plow (25).
     assert.equal(prop(await save(a, { inventory: ["v7", "v6"], money: 15 }), "money"), "15");
-    // Install the Dagger, sell the Plow (90% of 25, truncated: 22).
-    const sold = await save(a, { vapen: ["v7"], money: 37 });
+    // Install the Dagger, sell the Plow (90% of 25, rounded: 23).
+    const sold = await save(a, { vapen: ["v7"], money: 38 });
     assert.equal(prop(sold, "err"), "0");
-    assert.equal(prop(sold, "money"), "37");
-    assert.deepEqual((({ money, info1 }) => ({ money, info1 }))(await stored(a)), { money: 37, info1: 1075 });
+    assert.equal(prop(sold, "money"), "38");
+    assert.deepEqual((({ money, info1 }) => ({ money, info1 }))(await stored(a)), { money: 38, info1: 1074 });
     // An old client (no economy=1) saves the same way.
-    assert.equal(prop(await save(a, { vapen: ["v7"], money: 37 }, false), "err"), "0");
+    assert.equal(prop(await save(a, { vapen: ["v7"], money: 38 }, false), "err"), "0");
   });
 
   await step("economy: inflated money is cut to the legal amount; unpaid or misinstalled parts are refused", async () => {
     const inflated = await save(a, { vapen: ["v7"], money: 5000 });
     assert.equal(prop(inflated, "err"), "0");
-    assert.equal(prop(inflated, "money"), "37", "the server keeps the legal money");
+    assert.equal(prop(inflated, "money"), "38", "the server keeps the legal money");
     const s = await stored(a);
-    assert.equal(s.money, 37);
-    assert.equal(s.info1, 1075, "info1 follows, or the client would zero the money");
+    assert.equal(s.money, 38);
+    assert.equal(s.info1, 1074, "info1 follows, or the client would zero the money");
     // A Large Chassi (400) out of nowhere.
-    assert.equal(prop(await save(a, { vapen: ["v7"], inventory: ["r3"], money: 37 }), "err"), "-1");
+    assert.equal(prop(await save(a, { vapen: ["v7"], inventory: ["r3"], money: 38 }), "err"), "-1");
     // Two chassis installed (the Small one sold back for the Medium is fine; two at once isn't).
     assert.equal(prop(await save(a, { ram: ["r1", "r1"], vapen: ["v7"], money: 0 }), "err"), "-1");
     // Three batteries; a tower weapon without a tower.
     assert.equal(prop(await save(a, { vapen: ["v7"], money: 0, batteri: ["b1", "b1", "b1"] }), "err"), "-1");
     assert.equal(prop(await save(a, { vapen: ["v7", "v3"], money: 0 }), "err"), "-1");
-    assert.equal((await stored(a)).money, 37, "refused saves change nothing");
+    assert.equal((await stored(a)).money, 38, "refused saves change nothing");
     // Armour beyond the chassis' limit (83 for the Small Chassi) is cut.
-    await save(a, { vapen: ["v7"], money: 37, pansar: 500 });
+    await save(a, { vapen: ["v7"], money: 38, pansar: 500 });
     assert.match((await stored(a)).text, /#pansar: 83,/);
-    await save(a, { vapen: ["v7"], money: 37, pansar: 52 });
+    await save(a, { vapen: ["v7"], money: 38, pansar: 52 });
   });
 
   await step("economy: the admin grant is off without the token and pays on the next load", async () => {
     assert.equal(prop(await mainAsp({ action: "admingrant", robot: a.robotid, amount: 100 }), "err"), "-1");
     assert.equal(prop(await mainAsp({ action: "admingrant", robot: a.robotid, amount: 100, token: "wrong" }), "err"), "-1");
-    assert.equal(prop(await grant("crusher", 2063, { set: 1 }), "amount"), "2026");
+    assert.equal(prop(await grant("crusher", 2063, { set: 1 }), "amount"), "2025");
     assert.deepEqual((({ money, info1 }) => ({ money, info1 }))(await stored(a)), { money: 2063, info1: 1112 - 2063 });
   });
 
