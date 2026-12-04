@@ -558,6 +558,7 @@ export const PARTICLE_DEFAULTS: ParticleParams = {
   maxSpeed: 1,
   gravity: [0, 0, 0],
   drag: 0,
+  tweenMode: 'age',
   numParticles: 1000,
 };
 
@@ -598,7 +599,6 @@ export class ModelResource {
   // Particle state.
   particle: ParticleParams | null = null;
   private _texture: Texture3D | undefined;
-  tweenMode: LSymbol | string = sym('velocity');
   distribution = 'linear';
   region: unknown = undefined;
   path: unknown = undefined;
@@ -713,6 +713,12 @@ export class ModelResource {
   }
   set lifeTime(v: number) {
     this.setParticle({ lifeTime: v });
+  }
+  get tweenMode(): LSymbol | string {
+    return sym(this.p().tweenMode ?? 'age');
+  }
+  set tweenMode(m: LSymbol | string) {
+    this.setParticle({ tweenMode: symName(m) === 'velocity' ? 'velocity' : 'age' });
   }
   get drag() {
     return this.p().drag;
@@ -840,7 +846,7 @@ export class ModelResource {
       set numParticles(v: number) {
         self.setParticle({ numParticles: Math.max(0, Math.trunc(v)) });
       },
-      /** Stored; particles are born at the model's position. */
+      /** Where particles are born, in the model's space (a single point). */
       get region() {
         return self.region;
       },

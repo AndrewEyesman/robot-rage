@@ -3,6 +3,7 @@
 # asking Adobe's player questions with refeval.sh. The REPL does not survive a movie
 # switch, so this starts the movie itself (e.g. arena104.dcr) rather than the wrapper.
 #   tools/reference/ref-movie.sh arena104.dcr [port]
+# REF_IMAGE=robotrage-wine-ref-gl adds the hardware renderers (docs/reference.md, "Particles").
 # Run ref-start.sh once first (it copies the projector and the game files).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -22,7 +23,7 @@ rm -f "$WORK"/spr/ref-out* "$WORK/spr/ref-cmd.txt" "$WORK/spr/.refseq"
 docker rm -f "$C" >/dev/null 2>&1 || true
 # --do quirks: no dot-assignment (use `set the X of m to Y`), symbols with capitals
 # arrive as VOID (build them with symbol(string(#x))), no literal "-" or "." in strings.
-docker run -d --name "$C" --network host -e D="$D" -v "$WORK":/ref -e MOVIE="$MOVIE" robotrage-wine-ref bash -c '
+docker run -d --name "$C" --network host -e D="$D" -v "$WORK":/ref -e MOVIE="$MOVIE" "${REF_IMAGE:-robotrage-wine-ref}" bash -c '
   Xvfb $D -screen 0 1024x768x24 & sleep 1; export DISPLAY=$D; cd /ref/spr
   wine SPR.exe "game\\$MOVIE" \
     --do "x = new(xtra(string(#fileio)))" \

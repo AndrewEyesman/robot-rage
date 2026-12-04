@@ -6,6 +6,7 @@ import { G, dot, member, sendSprite, setDot, the } from '../../director';
 import { Model, member3d } from '../../director/s3d';
 import { LColor, add, contains, num, rgb, sym, type LSymbol, type LValue } from '../../lingo';
 import { playsound } from '../robotwars/s030-soundscript';
+import { arenaFixes } from './enhancements';
 import { eq, sp } from './weapon-util';
 
 // global gPartDescription, world, gUserData
@@ -39,8 +40,8 @@ export class VapenV22 {
       this.robot2Sp = 20;
     }
     this.weaponNumber = n;
-    // The local user's armour, for the opponent's robot too.
-    this.pArmour = dot(G.gUserData, 'propertyList', 'pansar');
+    // The original takes the local user's armour for the opponent's robot too (arenaFixes.regenOwner).
+    this.pArmour = dot(arenaFixes.regenOwner && this.robotNumber === 2 ? G.gopponentdata : G.gUserData, 'propertyList', 'pansar');
     this.state = sym('armoff');
     if (this.robotNumber === 1) {
       member('weapon' + this.weaponNumber + ' num').text = 'OFF';
@@ -50,6 +51,11 @@ export class VapenV22 {
     this.pTime = 0;
     this.pColor = 0;
     this.pDir = 1;
+  }
+
+  /** The original writes the local user's counter, whichever robot this is (arenaFixes.regenOwner). */
+  private showOff() {
+    member((arenaFixes.regenOwner && this.robotNumber === 2 ? 'oweapon' : 'weapon') + this.weaponNumber + ' num').text = 'OFF';
   }
 
   private pansar(): number {
@@ -74,7 +80,7 @@ export class VapenV22 {
             if (this.pansar() < num(this.pArmour)) {
               playsound('armoff', 255);
               this.state = sym('armoff');
-              member('weapon' + this.weaponNumber + ' num').text = 'OFF';
+              this.showOff();
             }
           }
         } else {
@@ -82,8 +88,7 @@ export class VapenV22 {
             if (this.state === sym('armon')) {
               this.state = sym('armoff');
               playsound('armoff', 255);
-              // "weapon", not "oweapon", whichever robot this is.
-              member('weapon' + this.weaponNumber + ' num').text = 'OFF';
+              this.showOff();
             }
           }
         }
@@ -110,7 +115,7 @@ export class VapenV22 {
             setDot(sp(this.robotSp, 'damageStatus'), 'pansar', this.pArmour);
             this.state = sym('armoff');
             playsound('armoff', 255);
-            member('weapon' + this.weaponNumber + ' num').text = 'OFF';
+            this.showOff();
           }
           break;
         case sym('armoff'):

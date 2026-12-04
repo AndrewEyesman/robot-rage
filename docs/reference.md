@@ -61,6 +61,21 @@ the same kind of commands over HTTP (`/login`, `/click`, `/eval`, `/shot`; see i
 In its `/eval`, `a.b.c = v` is a comparison: assign through a variable (`g = a.b` then
 `g.c = v`) or `set the c of a.b to v`.
 
+### Particles (the hardware renderers)
+
+The image has no OpenGL, so Shockwave 3D draws in software, without particles. A second
+image adds it, and Director's OpenGL renderer then draws them (measured 2026-12-03):
+
+    docker build -t robotrage-wine-ref-gl -f docker/wine-reference/Dockerfile.gl docker/wine-reference
+    REF_IMAGE=robotrage-wine-ref-gl tools/reference/ref-movie.sh arena104.dcr 8091
+
+Then, through refeval.sh: `_movie.go(2)`, `getRendererServices().renderer = symbol("openGL")`
+(DirectX 7, the default there, crashes or draws nothing), a new 3D member (the arena's own is
+unloaded and reset when no sprite shows it) with `directToStage = 0` on a puppeted sprite, and
+`updateStage()` in a repeat loop: the stage isn't redrawn otherwise, and particles change speed
+once per redraw, so wait about 38 ms between redraws for the arena's 20 frames a second.
+A stream with `angle = 0` draws its particles' whole path in one screenshot.
+
 ## First findings (robot list, 2026-10-23)
 
 - The robot name in the list is yellow in the real player, white in dirplayer.

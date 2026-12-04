@@ -4,6 +4,9 @@
 // matrices were printed by Adobe's player (tools/reference/refeval.sh on a model in
 // member "robot1", standalone arena104), column by column as string(transform) prints.
 
+import * as THREE from 'three';
+import { ParticleSystem, type ParticleParams } from '../s3d/particles';
+import { PARTICLE_DEFAULTS } from '../s3d/resources';
 import { Group3D, transform, vector, type Shockwave3dMember, type Transform } from '../s3d';
 import { describe, eq, ok, test } from './harness';
 
@@ -142,5 +145,62 @@ describe('3d transforms', () => {
     b.rotate(40, 0, 0, a);
     near(b.transform, [1.73205, 0, -1, 0, -0.64279, 1.53209, -1.11334, 0, 0.76604, 1.28558, 1.32683, 0, 10, 20, 30, 1], 'rotate');
     eq(String(a.transform.zAxis), String(vector(-0.5, 0, -0.86603)), 'zAxis');
+  });
+});
+
+// Particles (s3d/particles.ts), measured in Adobe's player drawing with its OpenGL renderer.
+describe('3d particles', () => {
+  const ADOBE = 'Adobe measurement (OpenGL renderer, 2026-12-03)';
+  interface Inside {
+    pos: Float32Array;
+    alive: Uint8Array;
+  }
+  const make = (p: Partial<ParticleParams>) =>
+    new ParticleSystem({ ...PARTICLE_DEFAULTS, angle: 0, minSpeed: 400, maxSpeed: 400, lifeTime: 2100, mode: 'burst', loop: false, numParticles: 50, ...p }, new THREE.Texture(), new THREE.Vector3());
+  const run = (s: ParticleSystem, seconds: number, hz: number, fps: number) => {
+    for (let i = 0; i < Math.round(seconds * hz); i++) s.update(1 / hz, fps);
+    return s as unknown as Inside;
+  };
+  const alive = (s: ParticleSystem) => (s as unknown as Inside).alive.reduce((a, b) => a + b, 0);
+  const close = (got: number, want: number, within: number, what: string) => ok(Math.abs(got - want) <= within, `${what}: ${got.toFixed(1)}, expected ${want}`);
+
+  test('gravity adds to the speed once per frame of the movie, at any display rate', ADOBE, () => {
+    // 2 s at 8.6 frames a second.
+    for (const hz of [60, 144]) {
+      close(run(make({ gravity: [0, -20, 0] }), 2, hz, 8.6).pos[1], -344, 12, `-20 at ${hz} Hz`);
+      close(run(make({ gravity: [0, -5, 0] }), 2, hz, 8.6).pos[1], -89, 5, `-5 at ${hz} Hz`);
+    }
+  });
+
+  test('drag takes its percentage once per frame of the movie', ADOBE, () => {
+    // 400 units a second at 8.6 frames: 15% stops the particles about 275 units out, at 16 frames about 155.
+    for (const hz of [60, 144]) {
+      close(run(make({ drag: 15 }), 2, hz, 8.6).pos[0], 278, 12, `8.6 fps at ${hz} Hz`);
+      close(run(make({ drag: 15 }), 2, hz, 16).pos[0], 153, 8, `16 fps at ${hz} Hz`);
+    }
+  });
+
+  test('a stream starts empty, and looping again brings it back mid-flight', ADOBE, () => {
+    const s = make({ mode: 'stream', lifeTime: 1000, numParticles: 100 });
+    run(s, 0.1, 60, 20);
+    ok(alive(s) > 0 && alive(s) < 30, `${alive(s)} of 100 after a tenth of its life`);
+    run(s, 2, 60, 20);
+    eq(alive(s), 0, 'without loop each is emitted once');
+    s.set({ loop: true });
+    const { pos } = run(s, 0.02, 50, 20);
+    const xs = Array.from({ length: 100 }, (_, i) => pos[i * 3]);
+    eq(alive(s), 100, 'all back');
+    ok(Math.min(...xs) < 80 && Math.max(...xs) > 320, `spread along the stream: ${Math.min(...xs).toFixed(0)} to ${Math.max(...xs).toFixed(0)}`);
+  });
+
+  test('setting numParticles or lifeTime fires a burst again, another property does not', ADOBE, () => {
+    for (const [change, again] of [[{ numParticles: 50 }, 50], [{ lifeTime: 2099 }, 50], [{ minSpeed: 300 }, 0]] as const) {
+      const s = make({});
+      run(s, 2.5, 60, 20);
+      eq(alive(s), 0, 'burnt out');
+      s.set(change);
+      run(s, 0.1, 60, 20);
+      eq(alive(s), again, JSON.stringify(change));
+    }
   });
 });

@@ -215,7 +215,9 @@ export class CameraScript {
     if (this.state === s('follow')) {
       this.follow();
     } else if (this.state === s('top')) {
-      this.trgPos = (G.gRobot1 as Group3D).worldPosition;
+      // A position held in a variable is a copy in Adobe's player; the port's is bound, and
+      // writing to it put the robot itself in the sky (docs/port-issues.md #95).
+      this.trgPos = duplicate((G.gRobot1 as Group3D).worldPosition);
       this.trgPos.y = 10000;
       let tSound: number;
       if (keyPressed('n')) {

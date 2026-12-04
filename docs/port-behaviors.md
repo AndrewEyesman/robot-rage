@@ -83,6 +83,10 @@ Add a line whenever something is verified to work, and an automated check to
 | Mirrored parts (every weapon, wheel and claw half: the files' Scene Root mirrors z) turn, move and aim as in Adobe's player: rotate, translate, pointAt, transform.rotation and .scale split the matrix with the mirror on z (docs/port-issues.md #71) | `runtime-unit` ("3d transforms") |
 | The power axe at the front swings forward | `axe-swings-forward-front` |
 | The claw at the front reaches out ahead of the chassis while it opens and closes | `claw-reaches-forward` |
+| Particle effects (explosions, sparks, exhaust, flames, the force field and EMP) fall, slow down, follow their weapon, start and fire again as Adobe's player draws them, at any display rate (docs/port-issues.md #91) | `runtime-unit` ("3d particles") |
+| In a match an EMP disables a robot right next to it, on both screens; the opponent's Armour Regenerator leaves your ammo counter alone | `match-weapons` |
+| The Spy Cam (V) looks down from above and leaves its robot on the ground, while open and after (docs/port-issues.md #95) | `match-weapons` |
+| Shots, missiles and sparks are drawn where the game has them, from the first display frame (docs/port-issues.md #91, #96) | `weapons-drawn-in-place` |
 | The laser cannon's beam goes forward from the cannon | `laser-fires-forward` |
 | Sounds whose member has the Loop checkbox loop until stopped (the saw, drill and roller saw while their key is held, the minicar's engine): the extractor keeps the flag. A looping MP3 turns without a gap, as in Adobe's player (measured: no dip in 9 s of `sag_loop`) | `saw-sound-loops` |
 | The flame thrower's flames stream ahead of the robot (the original mirrored them in z; `?quirks=flame`) | `flame-streams-forward` |

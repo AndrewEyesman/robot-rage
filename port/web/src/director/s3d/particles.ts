@@ -1,8 +1,8 @@
 // Shockwave 3D #particle resources, as the arena builds them (InitFirePit): a
 // stream or burst of textured billboards whose colour, size and opacity tween from
-// start to end over each particle's life. The simulation follows dirplayer's model
-// of Director's particle systems, which is written from the Director 11.5
-// Scripting Dictionary (emitter cone angle, speed band, loop, gravity, drag).
+// start to end over each particle's life. Streams, bursts, loop, gravity, drag and
+// tweening follow Adobe's player, measured with its OpenGL renderer (docs/port-issues.md
+// #91). Particles live in their model's space: they move and turn with it.
 
 import * as THREE from 'three';
 
@@ -24,14 +24,16 @@ export interface ParticleParams {
   minSpeed: number;
   maxSpeed: number;
   gravity: [number, number, number];
-  /** Percent of velocity lost per simulation step. */
+  /** Percent of velocity lost per frame of the movie. */
   drag: number;
+  /** What carries a particle from start to end colour, size and blend. */
+  tweenMode?: 'age' | 'velocity';
   numParticles: number;
 }
 
 const vertexShader = /* glsl */ `
 attribute vec3 offset;
-attribute float life; // 0 at birth, 1 at death; < 0 when dead
+attribute float tween; // 0 (start values) to 1 (end values); < 0 when dead
 uniform vec3 uColorStart;
 uniform vec3 uColorEnd;
 uniform float uSizeStart;
@@ -41,17 +43,17 @@ uniform float uBlendEnd;
 varying vec2 vUv;
 varying vec4 vColor;
 void main() {
-  if (life < 0.0) {
+  if (tween < 0.0) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
-  float size = mix(uSizeStart, uSizeEnd, life);
-  vec4 center = viewMatrix * vec4(offset, 1.0);
+  float size = mix(uSizeStart, uSizeEnd, tween);
+  vec4 center = modelViewMatrix * vec4(offset, 1.0);
   // A camera-facing square of side \`size\` world units.
   center.xy += position.xy * size;
   gl_Position = projectionMatrix * center;
   vUv = position.xy + 0.5;
-  vColor = vec4(mix(uColorStart, uColorEnd, life), mix(uBlendStart, uBlendEnd, life) / 100.0);
+  vColor = vec4(mix(uColorStart, uColorEnd, tween), mix(uBlendStart, uBlendEnd, tween) / 100.0);
 }
 `;
 
@@ -74,13 +76,15 @@ export class ParticleSystem {
   growable = false;
   readonly mesh: THREE.Mesh;
   private offsets!: THREE.InstancedBufferAttribute;
-  private lives!: THREE.InstancedBufferAttribute;
+  private tweens!: THREE.InstancedBufferAttribute;
   private readonly quad: THREE.InstancedBufferGeometry;
   private readonly material: THREE.ShaderMaterial;
   private pos: Float32Array = new Float32Array(0);
   private vel: Float32Array = new Float32Array(0);
+  /** Seconds since birth; negative while waiting to be born. */
   private age: Float32Array = new Float32Array(0);
   private alive: Uint8Array = new Uint8Array(0);
+  /** Born at least once (a stream's particles wait their turn). */
   private emitted: Uint8Array = new Uint8Array(0);
   private count = 0;
 
@@ -121,11 +125,11 @@ export class ParticleSystem {
   private allocate(capacity: number) {
     this.capacity = capacity;
     this.offsets = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
-    this.lives = new THREE.InstancedBufferAttribute(new Float32Array(capacity).fill(-1), 1);
+    this.tweens = new THREE.InstancedBufferAttribute(new Float32Array(capacity).fill(-1), 1);
     this.offsets.setUsage(THREE.DynamicDrawUsage);
-    this.lives.setUsage(THREE.DynamicDrawUsage);
+    this.tweens.setUsage(THREE.DynamicDrawUsage);
     this.quad.setAttribute('offset', this.offsets);
-    this.quad.setAttribute('life', this.lives);
+    this.quad.setAttribute('tween', this.tweens);
     this.quad.instanceCount = capacity;
   }
 
@@ -139,10 +143,10 @@ export class ParticleSystem {
 
   /** Change properties, as Lingo does (`emitter.loop = 1`, `numParticles = 50`...). */
   set(changes: Partial<ParticleParams>) {
-    // Setting numParticles on a burst fires it again, even with the same count (the
-    // arena's explosions and the weapons' sparks are triggered this way).
-    const resize = changes.numParticles !== undefined && (changes.numParticles !== this.p.numParticles || (changes.mode ?? this.p.mode) === 'burst');
-    if (resize && changes.numParticles! > this.capacity && this.growable) {
+    // Setting numParticles or lifeTime starts the system again, even at the same value
+    // (the arena's explosions and flash bombs are fired again this way).
+    const restart = changes.numParticles !== undefined || changes.lifeTime !== undefined;
+    if ((changes.numParticles ?? 0) > this.capacity && this.growable) {
       this.quad.dispose();
       this.allocate(Math.min(MAX_PARTICLES, changes.numParticles!));
     }
@@ -154,7 +158,7 @@ export class ParticleSystem {
     u.uSizeEnd.value = this.p.sizeEnd;
     u.uBlendStart.value = this.p.blendStart;
     u.uBlendEnd.value = this.p.blendEnd;
-    if (resize || this.count === 0) this.initialize(Math.min(this.capacity, this.p.numParticles));
+    if (restart || this.count === 0) this.initialize(Math.min(this.capacity, this.p.numParticles));
   }
 
   private initialize(count: number) {
@@ -164,20 +168,8 @@ export class ParticleSystem {
     this.age = new Float32Array(count);
     this.alive = new Uint8Array(count);
     this.emitted = new Uint8Array(count);
-    const life = this.p.lifeTime / 1000;
-    for (let i = 0; i < count; i++) {
-      if (this.p.mode === 'stream') {
-        // A stream is continuous: start with particles at every age.
-        this.age[i] = Math.random() * life;
-        this.alive[i] = 1;
-        this.emitted[i] = 1;
-        this.respawn(i);
-        for (let k = 0; k < 3; k++) this.pos[i * 3 + k] += this.vel[i * 3 + k] * this.age[i];
-      } else {
-        // A burst emits every particle at once, on the next update.
-        this.age[i] = life;
-      }
-    }
+    // A burst is born at once; a stream starts empty and fills over its first life.
+    if (this.p.mode === 'stream') for (let i = 0; i < count; i++) this.age[i] = (-Math.random() * this.p.lifeTime) / 1000;
   }
 
   /** A fresh particle at the emitter, heading into the cone around `direction`. */
@@ -201,40 +193,61 @@ export class ParticleSystem {
     this.vel.set([dir.x * speed, dir.y * speed, dir.z * speed], i * 3);
   }
 
-  /** One simulation step of `dt` seconds. */
-  update(dt: number) {
+  /**
+   * Move on by `dt` seconds in a movie drawn at `fps`. Director changes a particle's
+   * velocity once per drawn frame: gravity adds to it (units a second) and drag takes its
+   * percentage. The same curve is followed exactly here, whatever the display's rate.
+   */
+  update(dt: number, fps = 20) {
     const life = this.p.lifeTime / 1000;
-    const drag = this.p.drag / 100;
+    const loss = -fps * Math.log(1 - Math.min(0.999, Math.max(0, this.p.drag / 100)));
     for (let i = 0; i < this.count; i++) {
       this.age[i] += dt;
+      if (this.age[i] < 0) continue;
       let step = dt;
-      if (this.age[i] >= life) {
-        // Without loop, a particle that has been emitted dies at the end of its life.
-        if (!this.p.loop && this.emitted[i]) {
+      if (!this.emitted[i] || this.age[i] >= life) {
+        // Without loop each particle is emitted once. Its clock runs on, so turning loop
+        // back on brings the particles back mid-flight, spread as a running stream is.
+        if (this.emitted[i] && !this.p.loop) {
           this.alive[i] = 0;
-          this.age[i] = life;
           continue;
         }
         this.emitted[i] = 1;
-        this.age[i] -= life;
         this.alive[i] = 1;
+        this.age[i] %= life;
         this.respawn(i);
         step = this.age[i];
       }
-      if (!this.alive[i]) continue;
+      const kept = Math.exp(-loss * step);
       for (let k = 0; k < 3; k++) {
         const j = i * 3 + k;
-        this.vel[j] += this.p.gravity[k] * step;
-        if (drag > 0) this.vel[j] *= 1 - drag;
-        this.pos[j] += this.vel[j] * step;
+        const g = this.p.gravity[k] * fps;
+        const v = this.vel[j];
+        if (loss > 0) {
+          const end = g / loss;
+          this.pos[j] += end * step + ((v - end) * (1 - kept)) / loss;
+          this.vel[j] = end + (v - end) * kept;
+        } else {
+          this.pos[j] += v * step + (g * step * step) / 2;
+          this.vel[j] = v + g * step;
+        }
       }
     }
     for (let i = 0; i < this.capacity; i++) {
       const on = i < this.count && this.alive[i];
-      this.lives.setX(i, on ? Math.min(1, this.age[i] / life) : -1);
+      this.tweens.setX(i, on ? this.tween(i, life) : -1);
       if (on) this.offsets.setXYZ(i, this.pos[i * 3], this.pos[i * 3 + 1], this.pos[i * 3 + 2]);
     }
     this.offsets.needsUpdate = true;
-    this.lives.needsUpdate = true;
+    this.tweens.needsUpdate = true;
+  }
+
+  /** How far a particle is from its start colour, size and blend (0) to its end ones (1). */
+  private tween(i: number, life: number): number {
+    if (this.p.tweenMode !== 'velocity') return Math.min(1, this.age[i] / life);
+    const [x, y, z] = this.vel.subarray(i * 3, i * 3 + 3);
+    const lo = this.p.minSpeed ** 2;
+    const range = this.p.maxSpeed ** 2 - lo;
+    return range ? Math.min(1, Math.max(0, (x * x + y * y + z * z - lo) / range)) : 0;
   }
 }

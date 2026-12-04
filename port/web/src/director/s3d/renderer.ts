@@ -12,10 +12,11 @@ import * as THREE from 'three';
 import { warnOnce, type Player, type SpriteRenderer } from '../player';
 import type { Sprite } from '../sprite';
 import { num } from '../../lingo';
+import { symName } from './lists';
 import { Shockwave3dMember } from './member';
 import { rgb255, type Texture3D } from './resources';
 import { directorBasis, s3dCompat } from './vector';
-import { Camera3D, type Node3D, type Overlay } from './nodes';
+import { Camera3D, Model, type Node3D, type Overlay } from './nodes';
 
 /** A rect in CSS pixels, relative to the player's element. */
 export interface ViewRect {
@@ -23,6 +24,13 @@ export interface ViewRect {
   y: number;
   w: number;
   h: number;
+}
+
+/** Where a node is in its parent, and whether it's a hidden model. */
+interface Pose {
+  m: THREE.Matrix4;
+  parent: Node3D | undefined;
+  hidden: boolean;
 }
 
 interface View {
@@ -35,9 +43,9 @@ interface View {
   backdrops: THREE.Scene;
   quads: Map<Overlay, THREE.Mesh>;
   size: string;
-  /** Node matrices after the last two frame cycles (interpolate). */
-  prev: Map<Node3D, THREE.Matrix4>;
-  cur: Map<Node3D, THREE.Matrix4>;
+  /** Node poses after the last two frame cycles (interpolate). */
+  prev: Map<Node3D, Pose>;
+  cur: Map<Node3D, Pose>;
   cycle: number;
 }
 
@@ -79,7 +87,7 @@ export class Shockwave3dRenderer implements SpriteRenderer {
     }
     Object.assign(v.canvas.style, { left: `${r.x}px`, top: `${r.y}px`, display: 'block' });
 
-    member.advance(performance.now());
+    member.advance(performance.now(), p.tempo);
     const camera = spriteCamera(s);
     if (!camera) return;
     const progress = p.frameProgress;
@@ -92,13 +100,13 @@ export class Shockwave3dRenderer implements SpriteRenderer {
       if (v.cycle !== p.frameCycles) {
         v.cycle = p.frameCycles;
         v.prev = v.cur;
-        v.cur = new Map(member.allNodes().map((n) => [n, n.obj.matrix.clone()]));
+        v.cur = new Map(member.allNodes().map((n) => [n, { m: n.obj.matrix.clone(), parent: n.parent, hidden: n instanceof Model && symName(n.visibility) === 'none' }]));
       }
       for (const [n, cur] of v.cur) {
         const prev = v.prev.get(n);
-        if (!prev || n.deleted || prev.equals(cur) || !n.obj.matrix.equals(cur)) continue;
+        if (!prev || n.deleted || prev.m.equals(cur.m) || !n.obj.matrix.equals(cur.m) || jumped(n, prev, cur)) continue;
         restore.push([n, n.obj.matrix.clone()]);
-        n.obj.matrix.copy(lerpMatrix(prev, cur, progress));
+        n.obj.matrix.copy(lerpMatrix(prev.m, cur.m, progress));
       }
       if (restore.length) member.world.obj.updateMatrixWorld(true);
     }
@@ -246,6 +254,20 @@ export class Shockwave3dRenderer implements SpriteRenderer {
 function liveSource(member: Shockwave3dMember, o: Overlay): Texture3D {
   if (member.textures.includes(o.source)) return o.source;
   return member.texture(o.source.name) ?? o.source;
+}
+
+/**
+ * Whether a node was put somewhere else rather than moved there, so it must not be drawn
+ * on the way: explosions, spheres and shots wait 10000 units under the floor between uses,
+ * and particles come along with their model. (A robot falling off the roof stays under 3000
+ * units a frame.) A node given another parent (a spear leaving its gun) has its old place in
+ * the old parent's space, which is somewhere else in the new one's; one that was hidden
+ * (the laser's beam) has nothing to move on from.
+ */
+function jumped(n: Node3D, prev: Pose, cur: Pose): boolean {
+  if (prev.parent !== cur.parent || prev.hidden) return true;
+  const d = new THREE.Vector3().setFromMatrixPosition(prev.m).distanceTo(new THREE.Vector3().setFromMatrixPosition(cur.m));
+  return d > (n instanceof Model && n.particles ? 1000 : 5000);
 }
 
 function lerpMatrix(a: THREE.Matrix4, b: THREE.Matrix4, t: number): THREE.Matrix4 {

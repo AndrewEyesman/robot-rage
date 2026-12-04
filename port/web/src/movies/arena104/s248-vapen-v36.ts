@@ -7,6 +7,7 @@ import type { Group3D, Model, ModelResource, Shader } from '../../director/s3d';
 import { add, lingoString, mod, mul, num, rgb, sym, vector, type LSymbol, type LValue, type LVector } from '../../lingo';
 import { playsound } from '../robotwars/s030-soundscript';
 import { rocket_decrypt, rocket_encrypt } from '../robotwars/s072-rocket-encrypt';
+import { arenaFixes } from './enhancements';
 import { eq, world } from './weapon-util';
 
 // global gPartDescription, world, gPlayerNumber, gGamePlace
@@ -152,7 +153,8 @@ export class VapenV36 {
                 if (this.size > 20) {
                   sendSprite(this.robot2Sp, 'emp', sym('scr'));
                 } else {
-                  if (this.size > 10) {
+                  // The closest robots got nothing but the bubble (arenaFixes.empClose).
+                  if (this.size > 10 || arenaFixes.empClose) {
                     sendSprite(this.robot2Sp, 'emp', sym('dis'));
                   }
                 }

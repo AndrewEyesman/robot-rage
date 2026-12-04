@@ -5,7 +5,9 @@
 //
 // A vector or transform read from a node property is bound to it, the way Director's
 // are: `model.transform.position.y = -10000` and `model.worldPosition.y = 5` move the
-// model. Arithmetic results and duplicate() are free values.
+// model. Arithmetic results and duplicate() are free values. Unlike Director's, a vector
+// kept in a variable stays bound (`v = model.worldPosition`, `v.y = 5` moves nothing in
+// Adobe's player; a kept transform does stay bound): duplicate() one before writing to it.
 
 import * as THREE from 'three';
 import { LVector, vector } from '../../lingo';

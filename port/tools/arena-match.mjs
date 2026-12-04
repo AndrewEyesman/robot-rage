@@ -59,7 +59,7 @@ for (const st of (process.env.STEP ?? '').split('§').filter(Boolean)) {
   const t = who === 'host' ? host : client;
   await t.page.bringToFront();
   let res;
-  if (code.startsWith('@press:')) res = await t.page.keyboard.press(code.slice(7));
+  if (code.startsWith('@press:')) res = await t.page.keyboard.press(code.slice(7), { delay: 100 }); // the arena reads the keys once a frame
   else if (code.startsWith('@type:')) res = await t.page.keyboard.type(code.slice(6), { delay: 40 });
   else if (code.startsWith('@click:')) res = await t.page.mouse.click(...code.slice(7).split(',').map(Number));
   else if (code.startsWith('@shot:')) await t.page.screenshot({ path: code.slice(6) });

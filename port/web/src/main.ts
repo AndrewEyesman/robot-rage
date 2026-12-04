@@ -11,6 +11,8 @@
 //                                                ... and joins the host at its tab address
 //   &addr=10.9.9.1  this tab's address at the relay (the host's, for the client to join)
 //   &ranked=1       a ranked match (setrobotscore after each round)
+//   &hostparts=r3,t3,h2,ma1,b3,v36&hostpos=t   a match with the host's robot from part ids
+//                   (and clientparts, clientpos); give both tabs the same
 //
 // The server is the dev server's test server (/api, /ws). Keys in the arena are the
 // game's; L switches widescreen / 4:3 (movies/arena104/enhancements.ts).
@@ -118,6 +120,15 @@ async function main() {
         sym('serverip'), prop(ud, 'robotname'),
       );
       await mainAsp({ action: 'setrwgames', gamegescription: lingoString(description), sessionid: account.sid });
+    }
+  }
+
+  // Test robots for a match, the same on both tabs.
+  if (match) {
+    const other = match === 'host' ? 'client' : 'host';
+    for (const [who, robot] of [[match, ud], [other, opponent!]] as const) {
+      const ids = query.get(`${who}parts`);
+      if (ids) (prop(robot, 'propertyList') as LPropList).setaProp(sym('robotDescription'), describe(ids, query.get(`${who}pos`) ?? ''));
     }
   }
 

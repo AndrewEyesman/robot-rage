@@ -531,7 +531,7 @@ export class Model extends Node3D {
       r.listeners.add(this.particleListener);
       this.particles = p;
       this.particleTexture = r.texture;
-      this.member.scene.add(p.mesh);
+      this.obj.add(p.mesh);
       return;
     }
     this.fillShaders();
@@ -553,19 +553,18 @@ export class Model extends Node3D {
       this.particleTexture = r.texture;
       p.texture = (r.texture?.three ?? blank()) as THREE.Texture;
     }
-    p.mesh.visible = this._visibility !== 'none' && this.isInWorld();
-    // Particles live in the world; they're born at the model's position, or at the
-    // emitter's region when that is a single point (in the model's space), which the
-    // weapons use to put sparks where a hit was.
+    p.mesh.visible = this._visibility !== 'none';
+    // Particles live in the model's space. They're born at its origin, or at the emitter's
+    // region when that is a single point, which the weapons use to put sparks where a hit was.
     const region = r.region;
     const pt = region instanceof LList && region.count === 1 ? region.getAt(1) : undefined;
-    if (pt instanceof Vector) p.emitter.copy(toThree(pt).applyMatrix4(this.worldMatrix()));
-    else p.emitter.setFromMatrixPosition(this.worldMatrix());
+    if (pt instanceof Vector) p.emitter.copy(toThree(pt));
+    else p.emitter.set(0, 0, 0);
   }
 
   private dropParticles() {
     if (!this.particles) return;
-    this.member.scene.remove(this.particles.mesh);
+    this.obj.remove(this.particles.mesh);
     if (this.particleListener) this._resource?.listeners.delete(this.particleListener);
     this.built?.resource?.listeners.delete(this.particleListener!);
     this.particles = null;

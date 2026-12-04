@@ -476,12 +476,17 @@ export class Shockwave3dMember extends W3dMemberRef {
     this.rig.set(list);
   }
 
-  /** Move the particle systems on to `now` (ms); once per display frame however many sprites show the member. */
-  advance(now: number) {
+  /** Move the particle systems on to `now` (ms) in a movie playing at `fps`; once per display frame however many sprites show the member. */
+  advance(now: number, fps: number) {
     const dt = this.lastAdvance ? Math.min(0.1, (now - this.lastAdvance) / 1000) : 0;
     if (now === this.lastAdvance) return;
     this.lastAdvance = now;
-    for (const m of this.models) if (m.particles && m.isInWorld()) m.particles.update(dt);
+    for (const m of this.models) {
+      if (!m.particles || !m.isInWorld()) continue;
+      // First, so particles born now come from where the scripts just put the emitter.
+      m.sync();
+      m.particles?.update(dt, fps);
+    }
   }
 
   toString() {

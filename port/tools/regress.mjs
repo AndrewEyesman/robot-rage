@@ -379,6 +379,7 @@ const CHECKS = [
   // Direct (WebRTC) connections: the switch and a fall back mid-stream lose and reorder nothing; ?p2p=relay, ?p2p=fail.
   { name: 'multiuser-p2p', cmd: ['node', 'port/tools/p2p-test.mjs', APP] },
   { name: 'physics-trace', cmd: ['node', 'port/tools/physics-trace.mjs', String(SERVER_PORT), APP], slow: true },
+  { name: 'weapons-drawn-in-place', cmd: ['node', 'port/tools/stray-check.mjs', APP], slow: true },
   { name: 'check3d', cmd: ['node', 'port/tools/check3d.mjs', APP], slow: true },
   // The production build served by the game server alone (APP_DIR, no Vite): loader to Training, compression, caching (~30 s).
   { name: 'prod-build', cmd: ['node', 'port/tools/prod-test.mjs'], slow: true },
@@ -1163,6 +1164,7 @@ const CHECKS = [
   { name: 'match-ranked', match: 'ranked', slow: true },
   { name: 'match-background', match: 'background', slow: true },
   { name: 'match-battery-tie', match: 'battery', slow: true },
+  { name: 'match-weapons', match: 'weapons', slow: true },
 ];
 
 // ------------------------------------------------------------------ setup
@@ -1657,6 +1659,31 @@ async function match(kind) {
       [both(9, 'nada'), `rematch: a fresh round (${val(9)} | ${val(10)})`],
       [both(12, 'nada'), `rematch, the host's battery flat: the round goes on (${val(12)} | ${val(13)})`],
       [both(15, 'tie'), `then the client's, counted twice in one frame: a draw on both sides (${val(15)} | ${val(16)})`],
+    ];
+    return { ok: checks.every((c) => c[0]), out: checks.map(([good, what]) => `  ${good ? 'ok  ' : 'FAIL'} ${what}`).join('\n') };
+  }
+  if (kind === 'weapons') {
+    // What weapons do to the other player's robot, which Training and the traces can't show
+    // (docs/port-issues.md #92, #93, #95): an EMP disables a robot right next to it on both screens
+    // (arenaFixes.empClose), and turning the Armour Regenerator off leaves the opponent's
+    // own ammo counter alone (arenaFixes.regenOwner). ?quirks=emp,regen fails both.
+    const put = (who) => `${who}|(() => { for (const [n, x, a] of [[10, -130, 180], [20, 130, 180]]) Object.assign(__player.sprite(n).scriptInstanceList.find((b) => b.InitRobot), { x, y: 120, angle: a, dx: 0, dy: 0, speed: 0 }); __player.sprite(10).scriptInstanceList.find((b) => b.InitRobot).damageStatus.prop('pansar', 20); return 0; })()|300`;
+    const seen = (who) => `${who}|(async () => { const { member } = await import('/src/director/index.ts'); return String(__player.sprite(20).scriptInstanceList.find((b) => b.InitRobot).state) + ' slot1=' + member('weapon1 num').text; })()|100`;
+    const steps = [put('client'), put('host'), seen('client'), 'host|@press:z|1000', seen('host'), 'host|@press:z|1000', seen('host'), seen('client'), 'host|@press:x|2000', seen('host'), seen('client')];
+    // The spy camera looks down from the sky; the robot under it stays on the ground (#95).
+    const height = `client|(() => { const r = __player.globals.gRobot1; return 'height=' + Math.round(r.worldPosition.y); })()|100`;
+    steps.push('client|@press:v|1000', height, 'client|@press:v|1000', height);
+    const QUERY = [process.env.QUERY, 'hostparts=r3,t3,h2,mb3,b3,v22,v36&hostpos=t,f&clientparts=r3,t3,h2,mb3,b3,v4,v37&clientpos=t,f'].filter(Boolean).join('&');
+    const r = await arenaMatch('match-weapons', { SECONDS: '14', STEP: steps.join('§'), QUERY });
+    const val = [...r.out.matchAll(/^step (?:host|client) .*import.* => "?([^"\n]*)"?$/gm)].map((m) => m[1]);
+    const heights = [...r.out.matchAll(/^step client .* => "height=(-?\d+)"$/gm)].map((m) => Number(m[1]));
+    const checks = [
+      [started(startStates(r.out)), 'match started'],
+      [/slot1=10$/.test(val[0]), `the client's grenades (${val[0]})`],
+      [/slot1=ON$/.test(val[1]) && /slot1=OFF$/.test(val[2]), `the host's regenerator turns on and off (${val[1]} | ${val[2]})`],
+      [/slot1=10$/.test(val[3]), `the client's own counter still shows them (${val[3]})`],
+      [/^#?stunned/.test(val[4]) && /^#?stunned/.test(val[5]), `an EMP up close disables the client's robot on both screens (${val[4]} | ${val[5]})`],
+      [heights.length === 2 && heights.every((y) => Math.abs(y + 530) < 100), `the spy camera leaves the robot on the ground (height ${heights.join(', then ')})`],
     ];
     return { ok: checks.every((c) => c[0]), out: checks.map(([good, what]) => `  ${good ? 'ok  ' : 'FAIL'} ${what}`).join('\n') };
   }

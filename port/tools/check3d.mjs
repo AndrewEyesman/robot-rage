@@ -19,7 +19,8 @@ const VIEW = { x: 27, y: 9, width: 750, height: 449 };
 
 const browser = await chromium.launch({
   executablePath: '/usr/bin/google-chrome-stable', headless: true,
-  args: ['--headless=new', '--mute-audio', '--ignore-gpu-blocklist', '--enable-gpu', '--use-angle=gl'],
+  // Vulkan: NVIDIA's OpenGL driver drops parts of the picture now and then (docs/port-issues.md #94).
+  args: ['--headless=new', '--mute-audio', '--ignore-gpu-blocklist', '--enable-gpu', '--use-angle=vulkan', '--enable-features=Vulkan'],
 });
 const ctx = await browser.newContext({ viewport: { width: 800, height: 600 }, deviceScaleFactor: 1 });
 
