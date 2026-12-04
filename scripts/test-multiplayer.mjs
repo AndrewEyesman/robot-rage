@@ -945,6 +945,11 @@ try {
     await ircLogin(alive, "_R0Alive4F2A");
     // A relay socket that keeps alive ({t: "ka"}) gets no pings either; one that's silent does.
     const keeper = await ws2("/ws/p2p/listen?addr=10.9.9.1&user=Keeper", "10.0.9.5");
+    // Counted from the first keepalive's arrival (the pong comes after it): a heartbeat
+    // before that rightly pings.
+    keeper.send('{"t":"ka"}');
+    keeper.ping();
+    await new Promise((resolve) => keeper.once("pong", resolve));
     let keeperPings = 0;
     keeper.on("ping", () => keeperPings++);
     const ka = setInterval(() => keeper.send('{"t":"ka"}'), 100);
