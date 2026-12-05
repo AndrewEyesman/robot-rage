@@ -992,6 +992,13 @@ const CHECKS = [
         const info = new L.LPropList(); info.addProp(sym('action'), 'getrobotall'); info.addProp(sym('robotid'), 0);
         fs.netId = d.postNetText(L.lingoString(p.globals.gUrl) + 'main.asp', info); fs.pState = sym('waitmyData'); return 1; })()`],
       ['expect', "an error reply to the lobby's own getrobotall leaves it waiting, stats unchanged", `String(p.frameScript.pState) === '#waiting' && window.__L.lingoString(p.globals.gUserData.getaProp(sym('GameStats'))) === window.__stats`, 5000],
+      // docs/port-issues.md #97 (gameFixes.roomCount): a LIST reply of 3 players in Sweden East reads 3 on the country
+      // list; the original's halving for a player behind a router (every port player) read 2.
+      ['eval', `(async () => { const d = await import('/src/director/index.ts'); const { gameFixes } = await import('/src/movies/fixes.ts');
+        const list = () => { p.globals.gIRC.pRoomList = new window.__L.LPropList(); p.globals.gIRC.IRCParcer(':irc 322 x #rw11e 3 :'); p.globals.gIRC.IRCParcer(':irc 323 x :End of /LIST'); return d.member('GroupCount11').text; };
+        const fixed = list(); gameFixes.roomCount = false; const original = list(); gameFixes.roomCount = true; list();
+        window.__counts = [fixed, original, String(p.globals.gIRC.ipcode)]; return 1; })()`],
+      ['expect', 'a room of 3 counts 3 on the country list (2 with ?quirks=roomcount), the player behind a router', `window.__counts[0] === '3' && window.__counts[1] === '2' && window.__counts[2] !== '0000'`],
       // With the original's empty PASS (?quirks=ircauth) the server refuses the nick; the lobby tries again.
       ['tab', 'nopass', '/lobby-dev.html?email=regress@home.lan&password=rage2005&robot=Regress&quirks=ircauth'],
       ['expect', 'with ?quirks=ircauth the nick is refused (Session required)', `p.movie.name === 'lobby060_' && /Session required/.test(p.globals.gIRC?.pLog ?? '')`, 20000],

@@ -6,6 +6,7 @@ import { Behavior, G, go, member, sprite } from '../../director';
 import { EMPTY, LList, LPropList, chars, list, lingoString, num, propList, sym, value, type LValue } from '../../lingo';
 import { playsound } from '../robotwars/s030-soundscript';
 import { eq } from './util';
+import { gameFixes } from '../fixes';
 
 export class Country extends Behavior {
   pCountry: LValue;
@@ -53,7 +54,8 @@ export class Country extends Behavior {
   UpdateUserCount() {
     let tCount = 0;
     const c = lingoString(this.pCountry);
-    if (eq(G.gIRC.ipcode, '0000')) {
+    // gameFixes.roomCount: the original halves the counts for a player behind a router.
+    if (eq(G.gIRC.ipcode, '0000') || gameFixes.roomCount) {
       for (let i = 1; i <= 7; i++) tCount = tCount + num(G.gRoom.GetNumUsers(c + lingoString(this.pRooms.getAt(i))));
     } else {
       for (let i = 1; i <= 7; i++) tCount = tCount + Math.trunc((num(G.gRoom.GetNumUsers(c + lingoString(this.pRooms.getAt(i)))) + 1) / 2);

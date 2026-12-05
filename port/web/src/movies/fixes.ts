@@ -103,6 +103,11 @@
 //   door behavior (lobby060_ 65), which sets `visibility` for `visible`, a script error:
 //   they weren't hidden on arriving, so they showed in place for a frame, then vanished
 //   until the slide was over, and never slid. They now hide and slide with the doors.
+// - The lobby's player counts (?quirks=roomcount, #97): a player "behind a router" (any
+//   ipcode but 0000) sees every room's count halved, rounded up ((n + 1) / 2), on the
+//   country list (lobby060_ 87) and the room buttons (lobby060_ 31). Every port player is
+//   behind the same router (docs/notes.md), so a room of 3 read 2 and a room of 2 read 1,
+//   while the room's own list showed them all. The counts are now the room's players.
 
 import { G, TextualMember, dot, member, netDone, netError, netTextResult, player, setRelaySession } from '../director';
 import { LPropList, lingoString, sym, value, type LValue } from '../lingo';
@@ -133,6 +138,7 @@ export const gameFixes = {
   lobbyLost: !quirks.includes('lobbylost'),
   touchClick: !quirks.includes('touchclick'),
   doorButtons: !quirks.includes('doorbuttons'),
+  roomCount: !quirks.includes('roomcount'),
 };
 
 // The kept login changes only this browser: the player's Settings choose it.

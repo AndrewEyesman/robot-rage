@@ -6,6 +6,7 @@ import { Behavior, G, member, sendAllSprites, sendSprite, sprite } from '../../d
 import { EMPTY, LPropList, char, lingoString, lt, num, propList, rgb, sym, value, type LValue } from '../../lingo';
 import { playsound } from '../robotwars/s030-soundscript';
 import { eq } from './util';
+import { gameFixes } from '../fixes';
 
 export class GoToRoomBehavior extends Behavior {
   room: LValue;
@@ -35,7 +36,8 @@ export class GoToRoomBehavior extends Behavior {
 
   UpdateUserCount() {
     let tCount: number;
-    if (eq(G.gIRC.ipcode, '0000')) tCount = num(G.gRoom.GetNumUsers(this.full));
+    // gameFixes.roomCount: the original halves the count for a player behind a router.
+    if (eq(G.gIRC.ipcode, '0000') || gameFixes.roomCount) tCount = num(G.gRoom.GetNumUsers(this.full));
     else tCount = Math.trunc((num(G.gRoom.GetNumUsers(this.full)) + 1) / 2);
     const m = member('GroupCount_' + lingoString(this.room));
     if (m.text !== lingoString(tCount)) m.text = lingoString(tCount);
