@@ -949,7 +949,8 @@ const CHECKS = [
       ['tap', 400, 200],
       ['expect', 'a tap on the game is no request for full screen (only the button is)', `!document.fullscreenElement && document.getElementById('fullscreen').classList.contains('up')`, 1000],
       ['expect', 'buttons for X (Land Mines) and C (Kamikaze Bomb), none for the plough', `(() => { const f = [...document.querySelectorAll('#touch-controls .fire')].map((b) => b.style.display === 'none' ? '' : b.textContent + ' ' + b.getAttribute('aria-label')); return f[0] === '' && f[1] === 'X Land Mines' && f[2] === 'C Kamikaze Bomb'; })()`, 2000],
-      ['expect', 'the controls above the control panel', `(() => { const top = p.top + 457 * p.scale; return [...document.querySelectorAll('#touch-controls > div')].every((e) => e.style.display === 'none' || e.getBoundingClientRect().bottom <= top); })()`, 500],
+      ['expect', 'the controls above the control panel', `(() => { const top = p.top + 457 * p.scale; return [...document.querySelectorAll('#touch-controls > div:not(.zone)')].every((e) => e.style.display === 'none' || e.getBoundingClientRect().bottom <= top); })()`, 500],
+      ['expect', "the areas taking touches for them clear of the panel's buttons and the view's middle", `(() => { const top = p.top + 457 * p.scale, l = p.left, r = p.left + 800 * p.scale; return [...document.querySelectorAll('#touch-controls .zone')].every((e) => { const b = e.getBoundingClientRect(); return e.style.display === 'none' || ((b.bottom <= top || b.right <= l || b.left >= r) && (b.right <= innerWidth * 0.34 || b.left >= innerWidth * 0.66)); }); })()`, 500],
       ['eval', `(() => { window.__xy = [p.sprite(10).getProp('x'), p.sprite(10).getProp('y')]; window.__keys = new Set(); const f = p.virtualKey.bind(p); p.virtualKey = (k, d) => { if (d) window.__keys.add(k); return f(k, d); }; })()`],
       ['touch', [['#touch-controls .stick', 0.3, -0.3], ['#touch-controls .fire[data-key=KeyC]']], 1500],
       ['expect', 'stick up-right and C at once: forward, right and fire pressed', `['ArrowUp', 'ArrowRight', 'KeyC'].every((k) => window.__keys.has(k)) && !window.__keys.has('ArrowLeft') && !window.__keys.has('ArrowDown')`, 500],
@@ -957,6 +958,16 @@ const CHECKS = [
       ['expect', 'every key let go', `p.keysDown.size === 0 && p.charsDown.size === 0`, 1000],
       ['touch', [['#touch-controls .cam']], 100],
       ['expect', 'the camera button steps to view 2', `String(p.globals.pNowCam) === '2'`, 1000],
+      // A thumb landing off the stick: the stick comes to it, drives from there, and goes home after.
+      ['eval', `(() => { window.__keys.clear(); window.__home = document.querySelector('#touch-controls .stick').style.cssText; window.__xy = [p.sprite(10).getProp('x'), p.sprite(10).getProp('y')]; })()`],
+      ['touchdrag', '#touch-controls .stick', [0.8, 0], [0.8, -0.35], 1500],
+      ['expect', 'a touch beside the stick dragged up drives forward only', `window.__keys.has('ArrowUp') && !['ArrowLeft', 'ArrowRight', 'ArrowDown'].some((k) => window.__keys.has(k)) && Math.hypot(p.sprite(10).getProp('x') - window.__xy[0], p.sprite(10).getProp('y') - window.__xy[1]) > 50`, 500],
+      ['expect', 'the stick back at its place, every key let go', `document.querySelector('#touch-controls .stick').style.cssText === window.__home && p.keysDown.size === 0`, 1000],
+      // A touch in the corner where the plough's (passive) Z would be fires the nearest weapon.
+      ['eval', `window.__keys.clear()`],
+      ['touch', [['#touch-controls .fire[data-key=KeyX]', 1.1, -0.2]], 300],
+      ['expect', "a touch in the missing Z's corner fires X or C", `window.__keys.has('KeyX') || window.__keys.has('KeyC')`, 500],
+      ['expect', 'and lets go', `p.keysDown.size === 0`, 1000],
     ],
   },
   {
@@ -968,7 +979,7 @@ const CHECKS = [
     steps: [
       ['expect', 'robot ready', `String(p.sprite(10).getProp('state')) === '#move'`, 20000],
       ['expect', 'the controls up, nothing over the stage', `document.getElementById('touch-controls').classList.contains('up') && !document.getElementById('rotate')`, 2000],
-      ['expect', 'the stick and fire buttons under the stage, the camera button above it', `(() => { const bottom = p.top + 600 * p.scale; return [...document.querySelectorAll('#touch-controls .stick, #touch-controls .fire')].every((e) => e.style.display === 'none' || e.getBoundingClientRect().top >= bottom) && document.querySelector('#touch-controls .cam').getBoundingClientRect().bottom <= p.top; })()`, 500],
+      ['expect', 'the stick and fire buttons (and the areas taking touches for them) under the stage, the camera button above it', `(() => { const bottom = p.top + 600 * p.scale; return [...document.querySelectorAll('#touch-controls .stick, #touch-controls .fire, #touch-controls .zone')].every((e) => e.style.display === 'none' || e.getBoundingClientRect().top >= bottom) && document.querySelector('#touch-controls .cam').getBoundingClientRect().bottom <= p.top; })()`, 500],
       ['eval', `(() => { window.__xy = [p.sprite(10).getProp('x'), p.sprite(10).getProp('y')]; })()`],
       ['touch', [['#touch-controls .stick', 0, -0.3]], 1500],
       ['expect', 'the stick drives', `Math.hypot(p.sprite(10).getProp('x') - window.__xy[0], p.sprite(10).getProp('y') - window.__xy[1]) > 50`, 500],
@@ -1462,6 +1473,23 @@ async function flow(check) {
           await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [...points] });
         }
         await sleep(a[1]);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await cdp.detach();
+        await sleep(100);
+      } else if (kind === 'touchdrag') {
+        // ['touchdrag', selector, [dx, dy], [dx, dy], ms]: a finger down at one point and moved to
+        // the other (offsets from the element's centre in its widths, both read before), held, lifted.
+        const cdp = await ctx.newCDPSession(page);
+        const r = await page.$eval(a[0], (e) => e.getBoundingClientRect().toJSON());
+        const at = ([dx, dy]) => ({ x: r.left + r.width * (0.5 + dx), y: r.top + r.height * (0.5 + dy), id: 1, radiusX: 5, radiusY: 5, force: 1 });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at(a[1])] });
+        await sleep(50);
+        for (let i = 1; i <= 5; i++) {
+          const t = i / 5;
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at([a[1][0] + (a[2][0] - a[1][0]) * t, a[1][1] + (a[2][1] - a[1][1]) * t])] });
+          await sleep(16);
+        }
+        await sleep(a[3]);
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         await cdp.detach();
         await sleep(100);
