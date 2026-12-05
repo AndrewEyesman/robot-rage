@@ -959,6 +959,11 @@ const CHECKS = [
       ['expect', 'every key let go', `p.keysDown.size === 0 && p.charsDown.size === 0`, 1000],
       ['touch', [['#touch-controls .cam']], 100],
       ['expect', 'the camera button steps to view 2', `String(p.globals.pNowCam) === '2'`, 1000],
+      // Sound suspended (as a phone starts it, until a touch is lifted) comes on with a touch on the controls alone: they keep
+      // their touches from bubbling, so the unlock listens on the way down (director/audio.ts).
+      ['eval', `(async () => { const a = await import('/src/director/audio.ts'); const ac = [3, 4, 5, 6, 7, 8, 1, 2].map((n) => a.sound(n).gain?.context).find(Boolean); window.__ac = ac; await ac.suspend(); return ac.state; })()`],
+      ['touch', [['#touch-controls .stick', 0, -0.3]], 300],
+      ['expect', 'suspended sound resumes on a touch on the controls alone', `window.__ac.state === 'running'`, 2000],
       // A thumb landing off the stick, right of it, then moved up: it steers from the stick's middle (forward and right), the stick staying put.
       ['eval', `(() => { window.__keys.clear(); window.__home = document.querySelector('#touch-controls .stick').style.cssText; window.__xy = [p.sprite(10).getProp('x'), p.sprite(10).getProp('y')]; })()`],
       ['touchdrag', '#touch-controls .stick', [0.8, 0], [0.8, -0.35], 1500],
