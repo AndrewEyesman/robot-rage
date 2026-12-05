@@ -959,11 +959,11 @@ const CHECKS = [
       ['expect', 'every key let go', `p.keysDown.size === 0 && p.charsDown.size === 0`, 1000],
       ['touch', [['#touch-controls .cam']], 100],
       ['expect', 'the camera button steps to view 2', `String(p.globals.pNowCam) === '2'`, 1000],
-      // A thumb landing off the stick: the stick comes to it, drives from there, and goes home after.
+      // A thumb landing off the stick, right of it, then moved up: it steers from the stick's middle (forward and right), the stick staying put.
       ['eval', `(() => { window.__keys.clear(); window.__home = document.querySelector('#touch-controls .stick').style.cssText; window.__xy = [p.sprite(10).getProp('x'), p.sprite(10).getProp('y')]; })()`],
       ['touchdrag', '#touch-controls .stick', [0.8, 0], [0.8, -0.35], 1500],
-      ['expect', 'a touch beside the stick dragged up drives forward only', `window.__keys.has('ArrowUp') && !['ArrowLeft', 'ArrowRight', 'ArrowDown'].some((k) => window.__keys.has(k)) && Math.hypot(p.sprite(10).getProp('x') - window.__xy[0], p.sprite(10).getProp('y') - window.__xy[1]) > 50`, 500],
-      ['expect', 'the stick back at its place, every key let go', `document.querySelector('#touch-controls .stick').style.cssText === window.__home && p.keysDown.size === 0`, 1000],
+      ['expect', 'a touch right of the stick moved up steers right, then forward and right, from its middle', `['ArrowUp', 'ArrowRight'].every((k) => window.__keys.has(k)) && !['ArrowLeft', 'ArrowDown'].some((k) => window.__keys.has(k)) && Math.hypot(p.sprite(10).getProp('x') - window.__xy[0], p.sprite(10).getProp('y') - window.__xy[1]) > 50`, 500],
+      ['expect', 'the stick stayed put, every key let go', `document.querySelector('#touch-controls .stick').style.cssText === window.__home && p.keysDown.size === 0`, 1000],
       // A touch in the corner where the plough's (passive) Z would be fires the nearest weapon.
       ['eval', `window.__keys.clear()`],
       ['touch', [['#touch-controls .fire[data-key=KeyX]', 1.1, -0.2]], 300],
@@ -973,16 +973,10 @@ const CHECKS = [
       ['eval', `window.__keys.clear()`],
       ['touch', [['#touch-controls .fire[data-key=KeyX]', -0.6, 0], ['#touch-controls .fire[data-key=KeyC]', 0, -0.7]], 300],
       ['expect', 'two fingers beside X and C fire both, and let go', `window.__keys.has('KeyX') && window.__keys.has('KeyC') && p.keysDown.size === 0`, 1000],
-      // The stick brought to a finger takes no touches itself: a second finger on it reaches what's under it.
-      ['eval', `(() => { const s = document.querySelector('#touch-controls .stick'), r = s.getBoundingClientRect(); const e = (t, x, y) => new PointerEvent(t, { pointerId: 77, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true });
-        const z = document.querySelectorAll('#touch-controls .zone')[0]; z.setPointerCapture = () => {}; /* a made-up pointer can't be captured */ z.dispatchEvent(e('pointerdown', r.right + 10, r.top + r.height / 2));
-        const fr = s.getBoundingClientRect(); window.__float = [getComputedStyle(s).pointerEvents, Math.round(fr.left + fr.width / 2 - (r.right + 10))];
-        z.dispatchEvent(e('pointerup', r.right + 10, r.top + r.height / 2)); window.__float.push(getComputedStyle(s).pointerEvents); })()`],
-      ['expect', "the stick brought to a finger (its middle under it) takes no touches until it's home", `window.__float[0] === 'none' && Math.abs(window.__float[1]) <= 1 && window.__float[2] === 'auto' && p.keysDown.size === 0`, 500],
-      // The panel art beside the stage takes a thumb for the stick too.
+      // The panel art beside the stage, under the stick, takes a thumb for it too: below its middle, it drives back.
       ['eval', `window.__keys.clear()`],
       ['touchdrag', '#touch-controls .zone:nth-child(2)', [0, 0], [0, -0.3], 600],
-      ['expect', 'a touch on the panel art beside the stage dragged up drives forward', `window.__keys.has('ArrowUp') && !window.__keys.has('ArrowDown') && p.keysDown.size === 0`, 1000],
+      ['expect', 'a touch on the panel art under the stick drives back', `window.__keys.has('ArrowDown') && !window.__keys.has('ArrowUp') && p.keysDown.size === 0`, 1000],
       // A fire button held when the page loses focus (its lifting never seen) takes the next touch.
       ['eval', `(() => { window.__keys.clear(); const x = document.querySelector('#touch-controls .fire[data-key=KeyX]'), r = x.getBoundingClientRect(); x.setPointerCapture = () => {};
         const e = (t, id) => new PointerEvent(t, { pointerId: id, pointerType: 'touch', clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true });

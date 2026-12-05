@@ -19,8 +19,8 @@
 // panel's buttons (surrender, chat, the doors) or the middle of the view.
 //
 // A thumb doesn't land where it aims: around the stick and the fire buttons, and on the
-// panel art beside the stage, are invisible areas that take a touch for them. A touch off
-// the stick brings the stick to it (it drives from there, and goes home on lifting); a
+// panel art beside the stage, are invisible areas that take a touch for them. The stick
+// stays put and a touch off it steers as if the stick were that big (from its middle); a
 // touch off the fire buttons fires the nearest one (so the corner of a passive part's
 // missing Z fires too).
 
@@ -85,10 +85,8 @@ class TouchControls {
   /** The areas that take touches meant for the stick, and for the fire buttons: around them, and beside the stage's panel. */
   private readonly driveZones = [document.createElement('div'), document.createElement('div')];
   private readonly fireZones = [document.createElement('div'), document.createElement('div')];
-  /** The stick's place, and where a touch off it brought it (null: at its place). */
+  /** The stick's place. */
   private stickHome = { left: 0, top: 0 };
-  /** (Its middle, under the finger that brought it.) */
-  private stickFloat: { x: number; y: number } | null = null;
   /** The keys these controls hold down. */
   private readonly held = new Set<string>();
   private stickPointer: number | null = null;
@@ -151,7 +149,6 @@ class TouchControls {
   private releaseAll() {
     for (const k of [...this.held]) this.set(k, false);
     this.stickPointer = null;
-    this.stickHomeAgain();
     this.knob.style.transform = '';
     // Their fingers too: a finger whose lifting never came (the page hidden under it) no
     // longer keeps its button from the next touch.
@@ -223,21 +220,6 @@ class TouchControls {
     }
   }
 
-  /** The stick back at its place after a touch off it brought it. */
-  private stickHomeAgain() {
-    if (!this.stickFloat) return;
-    this.stickFloat = null;
-    Object.assign(this.stick.style, { left: `${this.stickHome.left}px`, top: `${this.stickHome.top}px`, pointerEvents: '' });
-  }
-
-  /** The stick brought to a finger: its middle under it. It takes no touches there (its
-   * finger is the area's, captured), so it never hides what's under it from another finger. */
-  private stickToFloat() {
-    if (!this.stickFloat) return;
-    const S = this.stick.offsetWidth;
-    Object.assign(this.stick.style, { left: `${Math.round(this.stickFloat.x - S / 2)}px`, top: `${Math.round(this.stickFloat.y - S / 2)}px`, pointerEvents: 'none' });
-  }
-
   private bindStick() {
     const el = this.stick;
     const move = (e: PointerEvent) => {
@@ -263,13 +245,8 @@ class TouchControls {
       e.stopPropagation();
       if (this.stickPointer !== null) return;
       this.stickPointer = e.pointerId;
+      // A touch off the stick steers from its middle too, the stick staying where it is.
       from.setPointerCapture(e.pointerId);
-      if (from !== el) {
-        // A touch off the stick: the stick comes to it (its middle under the finger, even
-        // partly off the screen), so the thumb starts from the middle wherever it landed.
-        this.stickFloat = { x: e.clientX, y: e.clientY };
-        this.stickToFloat();
-      }
       move(e);
     };
     const end = (e: PointerEvent) => {
@@ -278,7 +255,6 @@ class TouchControls {
       this.stickPointer = null;
       for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) this.set(k, false);
       this.knob.style.transform = '';
-      this.stickHomeAgain();
     };
     for (const from of [el, ...this.driveZones]) {
       from.addEventListener('pointerdown', (e) => start(e, from));
@@ -358,8 +334,6 @@ class TouchControls {
       Object.assign(el.style, { left: `${x}px`, top: `${y}px`, width: `${d}px`, height: `${d}px`, fontSize: `${Math.round(d * 0.26)}px` });
     this.stickHome = { left: m + safe.left, top: stickBottom - S };
     box(this.stick, this.stickHome.left, this.stickHome.top, S);
-    // Resized under a finger (the phone turned): the finger keeps the stick, its middle where it was.
-    this.stickToFloat();
     // Z in the corner, X to its left, C above it: an arc round the right thumb.
     const right = W - m - safe.right;
     box(this.fires[0].el, right - B, fireBottom - B, B);
