@@ -71,7 +71,8 @@ interface Hold {
   el: HTMLDivElement;
   id: number | null;
   down: () => void;
-  up: () => void;
+  /** On lifting (`lifted`) or the touch cancelled. */
+  up: (lifted: boolean) => void;
 }
 
 class TouchControls {
@@ -86,7 +87,8 @@ class TouchControls {
   private readonly fireZones = [document.createElement('div'), document.createElement('div')];
   /** The stick's place, and where a touch off it brought it (null: at its place). */
   private stickHome = { left: 0, top: 0 };
-  private stickFloat: { left: number; top: number } | null = null;
+  /** (Its middle, under the finger that brought it.) */
+  private stickFloat: { x: number; y: number } | null = null;
   /** The keys these controls hold down. */
   private readonly held = new Set<string>();
   private stickPointer: number | null = null;
@@ -124,7 +126,8 @@ class TouchControls {
     }
     this.cam.className = 'cam';
     this.cam.innerHTML = '<svg viewBox="0 0 24 24" width="55%" height="55%"><path fill="currentColor" d="M9 4 7.2 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.2L15 4H9zm3 4.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>';
-    this.hold(this.cam, () => {}, () => this.nextCamera());
+    // The view steps on lifting only, not when the browser cancels the touch.
+    this.hold(this.cam, () => {}, (lifted) => lifted && this.nextCamera());
     this.root.append(this.cam);
     this.bindStick();
     document.body.append(this.root);
@@ -159,7 +162,7 @@ class TouchControls {
   }
 
   /** A button held by one finger at a time: `down` on touch, `up` when it lifts (or is cancelled). */
-  private hold(el: HTMLDivElement, down: () => void, up: () => void): Hold {
+  private hold(el: HTMLDivElement, down: () => void, up: (lifted: boolean) => void): Hold {
     const b: Hold = { el, id: null, down, up };
     el.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -169,10 +172,12 @@ class TouchControls {
     const end = (e: PointerEvent) => {
       // Kept from the window's pointerup, where the stage would take it for its own.
       e.stopPropagation();
-      this.release(b, e.pointerId);
+      this.release(b, e.pointerId, e.type === 'pointerup');
     };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
+    // A capture lost with no lifting seen (the browser took the touch) lets go too.
+    el.addEventListener('lostpointercapture', end);
     this.holds.push(b);
     return b;
   }
@@ -185,11 +190,11 @@ class TouchControls {
     return true;
   }
 
-  private release(b: Hold, pointer: number) {
+  private release(b: Hold, pointer: number, lifted = false) {
     if (b.id !== pointer) return;
     b.id = null;
     b.el.classList.remove('down');
-    if (this.shown) b.up();
+    if (this.shown) b.up(lifted);
   }
 
   /** A touch beside the fire buttons fires the nearest one, held until it lifts. */
@@ -214,6 +219,7 @@ class TouchControls {
       };
       z.addEventListener('pointerup', end);
       z.addEventListener('pointercancel', end);
+      z.addEventListener('lostpointercapture', end);
     }
   }
 
@@ -221,7 +227,15 @@ class TouchControls {
   private stickHomeAgain() {
     if (!this.stickFloat) return;
     this.stickFloat = null;
-    Object.assign(this.stick.style, { left: `${this.stickHome.left}px`, top: `${this.stickHome.top}px` });
+    Object.assign(this.stick.style, { left: `${this.stickHome.left}px`, top: `${this.stickHome.top}px`, pointerEvents: '' });
+  }
+
+  /** The stick brought to a finger: its middle under it. It takes no touches there (its
+   * finger is the area's, captured), so it never hides what's under it from another finger. */
+  private stickToFloat() {
+    if (!this.stickFloat) return;
+    const S = this.stick.offsetWidth;
+    Object.assign(this.stick.style, { left: `${Math.round(this.stickFloat.x - S / 2)}px`, top: `${Math.round(this.stickFloat.y - S / 2)}px`, pointerEvents: 'none' });
   }
 
   private bindStick() {
@@ -253,9 +267,8 @@ class TouchControls {
       if (from !== el) {
         // A touch off the stick: the stick comes to it (its middle under the finger, even
         // partly off the screen), so the thumb starts from the middle wherever it landed.
-        const S = el.offsetWidth;
-        this.stickFloat = { left: Math.round(e.clientX - S / 2), top: Math.round(e.clientY - S / 2) };
-        Object.assign(el.style, { left: `${this.stickFloat.left}px`, top: `${this.stickFloat.top}px` });
+        this.stickFloat = { x: e.clientX, y: e.clientY };
+        this.stickToFloat();
       }
       move(e);
     };
@@ -274,6 +287,7 @@ class TouchControls {
       });
       from.addEventListener('pointerup', end);
       from.addEventListener('pointercancel', end);
+      from.addEventListener('lostpointercapture', end);
     }
   }
 
@@ -344,7 +358,8 @@ class TouchControls {
       Object.assign(el.style, { left: `${x}px`, top: `${y}px`, width: `${d}px`, height: `${d}px`, fontSize: `${Math.round(d * 0.26)}px` });
     this.stickHome = { left: m + safe.left, top: stickBottom - S };
     box(this.stick, this.stickHome.left, this.stickHome.top, S);
-    if (this.stickFloat) Object.assign(this.stick.style, { left: `${this.stickFloat.left}px`, top: `${this.stickFloat.top}px` });
+    // Resized under a finger (the phone turned): the finger keeps the stick, its middle where it was.
+    this.stickToFloat();
     // Z in the corner, X to its left, C above it: an arc round the right thumb.
     const right = W - m - safe.right;
     box(this.fires[0].el, right - B, fireBottom - B, B);
@@ -355,7 +370,8 @@ class TouchControls {
     const c = Math.round(B * 0.7);
     const camTop = p.top >= c + 2 * m + safe.top ? p.top - m - c : Math.max(safe.top, p.top) + m;
     box(this.cam, right - c, camTop, c);
-    // The areas taking touches for them: a third of the width each side, from half a stick
+    // The areas taking touches for them: up to a third of the width each side (reaching
+    // past a notch, and always a little beyond the stick and X), from half a stick
     // (or button) above them down to the panel (clear of the full screen button, the
     // camera button and the view's middle), or the black bar's halves under the stage;
     // and, sideways, the panel art beside the stage, down to the bottom.
@@ -370,12 +386,15 @@ class TouchControls {
       rect(this.driveZones[1], 0, 0, 0, 0);
       rect(this.fireZones[1], 0, 0, 0, 0);
     } else {
-      const side = Math.min(W * 0.33, Math.max(S * 1.6, B * 3.2));
+      const stickRight = this.stickHome.left + S;
+      const xLeft = right - B * 2.1;
+      const driveRight = Math.max(stickRight + m, Math.min(W * 0.33, stickRight + S * 0.6));
+      const fireLeft = Math.min(xLeft - m, Math.max(W * 0.67, xLeft - B * 1.2));
       const clearTop = safe.top + 48; // under the full screen button (6 + 34 px)
-      rect(this.driveZones[0], 0, Math.max(clearTop, stickBottom - S * 1.5), side, panelTop);
-      rect(this.fireZones[0], W - side, Math.max(camTop + c + m, fireBottom - fireH - B * 0.6), W, panelTop);
-      rect(this.driveZones[1], 0, panelTop, Math.min(side, p.left), H);
-      rect(this.fireZones[1], Math.max(W - side, stageRight), panelTop, W, H);
+      rect(this.driveZones[0], 0, Math.max(clearTop, stickBottom - S * 1.5), driveRight, panelTop);
+      rect(this.fireZones[0], fireLeft, Math.max(camTop + c + m, fireBottom - fireH - B * 0.6), W, panelTop);
+      rect(this.driveZones[1], 0, panelTop, Math.min(driveRight, p.left), H);
+      rect(this.fireZones[1], Math.max(fireLeft, stageRight), panelTop, W, H);
     }
   }
 }

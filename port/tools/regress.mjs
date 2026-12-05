@@ -951,6 +951,7 @@ const CHECKS = [
       ['expect', 'buttons for X (Land Mines) and C (Kamikaze Bomb), none for the plough', `(() => { const f = [...document.querySelectorAll('#touch-controls .fire')].map((b) => b.style.display === 'none' ? '' : b.textContent + ' ' + b.getAttribute('aria-label')); return f[0] === '' && f[1] === 'X Land Mines' && f[2] === 'C Kamikaze Bomb'; })()`, 2000],
       ['expect', 'the controls above the control panel', `(() => { const top = p.top + 457 * p.scale; return [...document.querySelectorAll('#touch-controls > div:not(.zone)')].every((e) => e.style.display === 'none' || e.getBoundingClientRect().bottom <= top); })()`, 500],
       ['expect', "the areas taking touches for them clear of the panel's buttons and the view's middle", `(() => { const top = p.top + 457 * p.scale, l = p.left, r = p.left + 800 * p.scale; return [...document.querySelectorAll('#touch-controls .zone')].every((e) => { const b = e.getBoundingClientRect(); return e.style.display === 'none' || ((b.bottom <= top || b.right <= l || b.left >= r) && (b.right <= innerWidth * 0.34 || b.left >= innerWidth * 0.66)); }); })()`, 500],
+      ['expect', 'and clear of the camera and full screen buttons', `(() => { const keep = ['#touch-controls .cam', '#fullscreen'].map((q) => document.querySelector(q).getBoundingClientRect()); return [...document.querySelectorAll('#touch-controls .zone')].every((e) => { const b = e.getBoundingClientRect(); return e.style.display === 'none' || keep.every((k) => b.right <= k.left || b.left >= k.right || b.bottom <= k.top || b.top >= k.bottom); }); })()`, 500],
       ['eval', `(() => { window.__xy = [p.sprite(10).getProp('x'), p.sprite(10).getProp('y')]; window.__keys = new Set(); const f = p.virtualKey.bind(p); p.virtualKey = (k, d) => { if (d) window.__keys.add(k); return f(k, d); }; })()`],
       ['touch', [['#touch-controls .stick', 0.3, -0.3], ['#touch-controls .fire[data-key=KeyC]']], 1500],
       ['expect', 'stick up-right and C at once: forward, right and fire pressed', `['ArrowUp', 'ArrowRight', 'KeyC'].every((k) => window.__keys.has(k)) && !window.__keys.has('ArrowLeft') && !window.__keys.has('ArrowDown')`, 500],
@@ -966,8 +967,28 @@ const CHECKS = [
       // A touch in the corner where the plough's (passive) Z would be fires the nearest weapon.
       ['eval', `window.__keys.clear()`],
       ['touch', [['#touch-controls .fire[data-key=KeyX]', 1.1, -0.2]], 300],
-      ['expect', "a touch in the missing Z's corner fires X or C", `window.__keys.has('KeyX') || window.__keys.has('KeyC')`, 500],
+      ['expect', "a touch in the missing Z's corner fires the nearest weapon, X, alone", `window.__keys.has('KeyX') && !window.__keys.has('KeyC')`, 500],
       ['expect', 'and lets go', `p.keysDown.size === 0`, 1000],
+      // Two fingers beside the fire buttons, one off X's left, one over C: each holds its own.
+      ['eval', `window.__keys.clear()`],
+      ['touch', [['#touch-controls .fire[data-key=KeyX]', -0.6, 0], ['#touch-controls .fire[data-key=KeyC]', 0, -0.7]], 300],
+      ['expect', 'two fingers beside X and C fire both, and let go', `window.__keys.has('KeyX') && window.__keys.has('KeyC') && p.keysDown.size === 0`, 1000],
+      // The stick brought to a finger takes no touches itself: a second finger on it reaches what's under it.
+      ['eval', `(() => { const s = document.querySelector('#touch-controls .stick'), r = s.getBoundingClientRect(); const e = (t, x, y) => new PointerEvent(t, { pointerId: 77, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true });
+        const z = document.querySelectorAll('#touch-controls .zone')[0]; z.setPointerCapture = () => {}; /* a made-up pointer can't be captured */ z.dispatchEvent(e('pointerdown', r.right + 10, r.top + r.height / 2));
+        const fr = s.getBoundingClientRect(); window.__float = [getComputedStyle(s).pointerEvents, Math.round(fr.left + fr.width / 2 - (r.right + 10))];
+        z.dispatchEvent(e('pointerup', r.right + 10, r.top + r.height / 2)); window.__float.push(getComputedStyle(s).pointerEvents); })()`],
+      ['expect', "the stick brought to a finger (its middle under it) takes no touches until it's home", `window.__float[0] === 'none' && Math.abs(window.__float[1]) <= 1 && window.__float[2] === 'auto' && p.keysDown.size === 0`, 500],
+      // The panel art beside the stage takes a thumb for the stick too.
+      ['eval', `window.__keys.clear()`],
+      ['touchdrag', '#touch-controls .zone:nth-child(2)', [0, 0], [0, -0.3], 600],
+      ['expect', 'a touch on the panel art beside the stage dragged up drives forward', `window.__keys.has('ArrowUp') && !window.__keys.has('ArrowDown') && p.keysDown.size === 0`, 1000],
+      // A fire button held when the page loses focus (its lifting never seen) takes the next touch.
+      ['eval', `(() => { window.__keys.clear(); const x = document.querySelector('#touch-controls .fire[data-key=KeyX]'), r = x.getBoundingClientRect(); x.setPointerCapture = () => {};
+        const e = (t, id) => new PointerEvent(t, { pointerId: id, pointerType: 'touch', clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true });
+        x.dispatchEvent(e('pointerdown', 81)); window.dispatchEvent(new Event('blur')); const after = p.keysDown.size; window.__keys.clear();
+        x.dispatchEvent(e('pointerdown', 82)); window.__refire = [after, window.__keys.has('KeyX')]; x.dispatchEvent(e('pointerup', 82)); delete x.setPointerCapture; })()`],
+      ['expect', 'a fire button held through the page losing focus is let go, and fires again on the next touch', `window.__refire[0] === 0 && window.__refire[1] === true && p.keysDown.size === 0`, 500],
     ],
   },
   {
@@ -1003,13 +1024,13 @@ const CHECKS = [
         const info = new L.LPropList(); info.addProp(sym('action'), 'getrobotall'); info.addProp(sym('robotid'), 0);
         fs.netId = d.postNetText(L.lingoString(p.globals.gUrl) + 'main.asp', info); fs.pState = sym('waitmyData'); return 1; })()`],
       ['expect', "an error reply to the lobby's own getrobotall leaves it waiting, stats unchanged", `String(p.frameScript.pState) === '#waiting' && window.__L.lingoString(p.globals.gUserData.getaProp(sym('GameStats'))) === window.__stats`, 5000],
-      // docs/port-issues.md #97 (gameFixes.roomCount): a LIST reply of 3 players in Sweden East reads 3 on the country
-      // list; the original's halving for a player behind a router (every port player) read 2.
+      // docs/port-issues.md #97 (gameFixes.roomCount): LIST replies of 3 players in Sweden East and 2 in Elite (room 5) read
+      // 5 on the country list; the original halved the 3 for a player behind a router (every port player) and left Elite out: 2.
       ['eval', `(async () => { const d = await import('/src/director/index.ts'); const { gameFixes } = await import('/src/movies/fixes.ts');
-        const list = () => { p.globals.gIRC.pRoomList = new window.__L.LPropList(); p.globals.gIRC.IRCParcer(':irc 322 x #rw11e 3 :'); p.globals.gIRC.IRCParcer(':irc 323 x :End of /LIST'); return d.member('GroupCount11').text; };
+        const list = () => { p.globals.gIRC.pRoomList = new window.__L.LPropList(); p.globals.gIRC.IRCParcer(':irc 322 x #rw11e 3 :'); p.globals.gIRC.IRCParcer(':irc 322 x #rw115 2 :'); p.globals.gIRC.IRCParcer(':irc 323 x :End of /LIST'); return d.member('GroupCount11').text; };
         const fixed = list(); gameFixes.roomCount = false; const original = list(); gameFixes.roomCount = true; list();
         window.__counts = [fixed, original, String(p.globals.gIRC.ipcode)]; return 1; })()`],
-      ['expect', 'a room of 3 counts 3 on the country list (2 with ?quirks=roomcount), the player behind a router', `window.__counts[0] === '3' && window.__counts[1] === '2' && window.__counts[2] !== '0000'`],
+      ['expect', 'rooms of 3 and 2 (Elite) count 5 on the country list (2 with ?quirks=roomcount), the player behind a router', `window.__counts[0] === '5' && window.__counts[1] === '2' && window.__counts[2] !== '0000'`],
       // With the original's empty PASS (?quirks=ircauth) the server refuses the nick; the lobby tries again.
       ['tab', 'nopass', '/lobby-dev.html?email=regress@home.lan&password=rage2005&robot=Regress&quirks=ircauth'],
       ['expect', 'with ?quirks=ircauth the nick is refused (Session required)', `p.movie.name === 'lobby060_' && /Session required/.test(p.globals.gIRC?.pLog ?? '')`, 20000],
@@ -1033,6 +1054,11 @@ const CHECKS = [
         b.mouseDown(); b.mouseUp(); window.__s45 = [p.sprite(45).member?.name ?? '', p.drawOrder().some((s) => s.spriteNum === 45)]; })()`],
       ['expect', 'between frames the button image is on empty sprite 45, which is not drawn', `window.__s45[0] !== '' && window.__s45[1] === false`],
       ['expect', 'and the click takes you to South', `String(p.globals.gRoom.pRoom) === 'rw11s'`, 5000],
+      // docs/port-issues.md #97 (gameFixes.roomCount): a LIST reply of 3 players in West reads 3 on its room button (2 with ?quirks=roomcount).
+      ['eval', `(async () => { const d = await import('/src/director/index.ts'); const L = await import('/src/lingo/index.ts'); const { gameFixes } = await import('/src/movies/fixes.ts');
+        const list = () => { p.globals.gIRC.pRoomList = new L.LPropList(); p.globals.gIRC.IRCParcer(':irc 322 x #rw11w 3 :'); p.globals.gIRC.IRCParcer(':irc 323 x :End of /LIST'); return d.member('GroupCount_w').text; };
+        const fixed = list(); gameFixes.roomCount = false; const original = list(); gameFixes.roomCount = true; list(); window.__counts = [fixed, original]; return 1; })()`],
+      ['expect', 'a room of 3 counts 3 on its room button (2 with ?quirks=roomcount)', `window.__counts[0] === '3' && window.__counts[1] === '2'`],
     ],
   },
   {

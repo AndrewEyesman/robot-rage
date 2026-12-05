@@ -107,7 +107,8 @@
 //   ipcode but 0000) sees every room's count halved, rounded up ((n + 1) / 2), on the
 //   country list (lobby060_ 87) and the room buttons (lobby060_ 31). Every port player is
 //   behind the same router (docs/notes.md), so a room of 3 read 2 and a room of 2 read 1,
-//   while the room's own list showed them all. The counts are now the room's players.
+//   while the room's own list showed them all. The counts are now the room's players,
+//   and a country's total counts its ranked rooms 4 and 5 too (the original's list has 7 of 9).
 
 import { G, TextualMember, dot, member, netDone, netError, netTextResult, player, setRelaySession } from '../director';
 import { LPropList, lingoString, sym, value, type LValue } from '../lingo';
