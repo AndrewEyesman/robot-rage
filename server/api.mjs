@@ -43,6 +43,7 @@ const MAP_SAVE_WINDOW_MS = 30 * 60_000; // a session-less paint map save must fo
 const PRUNE_EVERY_MS = 60 * 60_000;
 const KNOWN_ADDRESS_MS = 30 * 24 * 60 * 60_000; // how long a login's address stays known to its account
 const DEFAULT_SCORE = 0;
+const HISCORE_SIZE = 50;
 const SCORE_STEP = 10;
 const REPORT_KEEP_MS = 90 * 24 * 60 * 60_000; // abuse reports are dropped after this
 const REPORTS_MAX = 500; // and only the latest are kept
@@ -414,11 +415,15 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
       return { err: 0, bans };
     },
 
+    // The top HISCORE_SIZE robots that have finished a match or have a score; the
+    // garage's Highscore page scrolls through however many come.
     gethiscore() {
+      const played = (r) => (r.score ?? DEFAULT_SCORE) > 0 || Object.values(r.stats ?? {}).some((n) => n > 0);
       const hiscore = store
         .allRobots()
+        .filter(played)
         .sort((a, b) => (b.score ?? DEFAULT_SCORE) - (a.score ?? DEFAULT_SCORE))
-        .slice(0, 20)
+        .slice(0, HISCORE_SIZE)
         .map((r, i) => ({ count: i + 1, robotname: r.robotname, score: r.score ?? DEFAULT_SCORE }));
       return { err: 0, hiscore };
     },
