@@ -25,7 +25,7 @@ Add a line whenever something is verified to work, and an automated check to
 | The player keeps running frame cycles while the tab is hidden (a worker's timer; not drawing) | `match-hidden-tab` |
 | The runtime's rules (score sync, frame cycle, go(), movie switching, timeouts, dispatch, mouse and keyboard routing, drawing order, inks, geometry, text layout, image ops, net): 118 unit tests in real Chrome, each naming where its rule comes from | `runtime-unit` |
 | Text and fields lay out and draw like Adobe's player (18 cases, layout exact, pixels exact for aliased text) | `port/tools/text-compare.mjs` (needs the reference player) |
-| Typing on a touch screen: a tap on a field (or a tap whose script focuses one, the robot list's NEW) opens the on-screen keyboard through a hidden input (an email keyboard for the email box, a password one for passwords); inserted text, key presses (once each), Android's keyless input (keydown 229, composed words, Backspace) and Enter reach the fields' scripts as typed keys; the keyboard closes when the field goes or a tap lands elsewhere; the stage moves up while the keyboard would cover the field. The mouse and a physical keyboard never make the input | `touch-text`, `login-field-delete` |
+| Typing on a touch screen: a tap on a field (or a tap whose script focuses one, the create box's RANKED) opens the on-screen keyboard through a hidden input (an email keyboard for the email box, a password one for passwords); inserted text, key presses (once each), Android's keyless input (keydown 229, composed words, Backspace) and Enter reach the fields' scripts as typed keys; the keyboard closes when the field goes or a tap lands elsewhere; the stage moves up while the keyboard would cover the field. The mouse and a physical keyboard never make the input | `touch-text`, `login-field-delete` |
 
 ## Loader and login (login013_)
 
@@ -45,6 +45,7 @@ Add a line whenever something is verified to work, and an automated check to
 | Clicking a robot selects it with the highlight bar | `login-robot-list` (screenshot) |
 | Settings tab opens; CHAT toggles and is saved | `login-robot-list` |
 | Screen entries: the door halves (and the arena's control panel) slide all the way to their places and arrive together, as the original's bytecode does (docs/port-issues.md #47); the lobby's bottom buttons are hidden until they slide in with the doors (the original showed them for a frame and never slid them; `?quirks=doorbuttons`, #85) | `door-slides` |
+| NEW ROBOT asks ranked or unranked; RANKED opens the original name panel, UNRANKED the six presets (amounts of credits), a preset the name panel saying which; the robot is created with its preset and its row says `UNRANKED · <tag>`; CANCEL and BACK close or step back; the garage has the preset's credits, and the lobby's nick carries its letter (`?quirks=presets`: the original's box) | `login-unranked-robot` |
 | USE ROBOT goes to the garage | `garage-preview` |
 
 ## Garage (factory0604)
@@ -117,4 +118,5 @@ Add a line whenever something is verified to work, and an automated check to
 | Clicking an incoming challenge opens the challenger's card, and CHALLENGE there accepts it (the original did nothing; `?quirks=challengecard`) | `lobby-fixes` |
 | When a challenge's first P2P connection fails, the players swap server and client and the match starts (the original went back to the lobby; `?quirks=p2pswap`) | `lobby-fixes` |
 | A lobby whose IRC connection and match listener die (a phone's background) enters again, back into its room, connected and listed, saying the connection was lost (the original stayed on screen dead; `?quirks=lobbylost` keeps that) | `lobby-connection-lost` |
+| An unranked robot's line in a room's list has a circled cross (⊗, drawn by the text renderer: pixel art at 1:1, lines when scaled) in its ranking column; its card (and your own) says `Ranking: Unranked` with `Preset:` under it (a line lower when its record is wide); another player's card also says whether the match counts ("You will only fight for glory", or same preset: recorded), and so does a challenge; a match with one is unranked (no score, no prize); two robots of the same preset record wins, losses and ties (their card says so) | by hand; server side `npm run test:server` |
 | QUIT in the lobby saves and goes to the login screen; GARAGE goes to the robot list | by hand |

@@ -4,7 +4,7 @@
 // shows its card and 3D model, sends challenges and accepts incoming ones, and goes to
 // "ChallengeWait" when a match is agreed.
 
-import { Behavior, G, dot, go, member, netDone, netError, netTextResult, pass, postNetText, put, scriptError, sendAllSprites, sendSprite, the } from '../../director';
+import { Behavior, G, dot, go, measure, member, netDone, netError, netTextResult, pass, postNetText, put, scriptError, sendAllSprites, sendSprite, the } from '../../director';
 import {
   EMPTY, LList, LPropList, LingoError, TAB, chars, item, itemDelimiter, lingoString, numToChar, random, setItemDelimiter, sym, value,
   voidp, type LSymbol, type LValue,
@@ -17,6 +17,7 @@ import {
   getRankClass, getrankingindex, lobbyConnectionLost, lobbyLostReport,
 } from './s004-lobby-moviescript';
 import { gameFixes, withRobotDefaults } from '../fixes';
+import { presetById } from '../presets';
 import { eq, lobbyReentry, setMU } from './util';
 
 // global gOnline, gIRC, P2PmuInstanceListen, P2PmuInstanceConnect, SMUSmuInstance,
@@ -477,16 +478,19 @@ export class OnlineFramescript extends Behavior {
     } else {
       s = member('showrobot_text').text;
     }
+    // An unranked robot's card (movies/presets.ts) has its preset under its ranking.
+    const preset = gameFixes.presets ? presetById(dot(temp_list, 'preset')) : undefined;
     s = ReplaceWord(s, '<username>', dot(temp_list, 'robotname'));
     s = ReplaceWord(s, '<owner>', dot(temp_list, 'UserLibName'));
-    s = ReplaceWord(s, '<rank>', getranking(Number(dot(temp_list, 'score'))));
+    s = ReplaceWord(s, '<rank>', preset ? 'Unranked' : getranking(Number(dot(temp_list, 'score'))));
     s = ReplaceWord(s, '<score>', dot(temp_list, 'score'));
     s = ReplaceWord(s, '<win>', dot(temp_list, 'GameStats', 'Win'));
     s = ReplaceWord(s, '<lose>', dot(temp_list, 'GameStats', 'lose'));
     s = ReplaceWord(s, '<draw>', dot(temp_list, 'GameStats', 'draw'));
-    s = ReplaceWord(s, '<rankclass>', getRankClass(dot(temp_list, 'score')));
+    s = ReplaceWord(s, '<rankclass>', getRankClass(dot(temp_list, 'score'), dot(temp_list, 'preset')));
     s = ReplaceWord(s, '<ping>', dot(G.gRobotData, 'ping'));
     s = ReplaceWord(s, '<connection>', this.getPingText(dot(G.gRobotData, 'ping')));
+    if (preset) s = withPresetLine(s, preset.name);
     return s;
   }
 
@@ -543,3 +547,28 @@ function callLocal(name: string, ..._args: unknown[]) {
   throw new LingoError(`handler ${name} not defined`);
 }
 
+/**
+ * The card's text (from texter ShowRobot_text, ShowRobot_text_own) with "Preset:" in the
+ * right column under "Ranking:", on the Won/Lost/Ties line, or on a line of its own below
+ * it when the robot's record is too wide to leave room. The card's panel (member
+ * "info_text") has two tab stops; past them a tab goes to the next 24 px (text layout),
+ * so "Preset:", shorter than "Ranking:", takes as many tabs as reach the same column.
+ */
+function withPresetLine(text: string, name: string): string {
+  const lines = text.split('\r');
+  const at = lines.findIndex((l) => l.startsWith('Won/Lost/Ties:'));
+  if (at < 0) return text;
+  const panel = member('info_text');
+  const style = { ...panel.styled.runs[0].style };
+  const stops = (panel.paragraphs?.[0]?.tabs ?? []).map((t: { position: number }) => t.position).sort((a: number, b: number) => a - b);
+  const [valueAt = 94, rightAt = 153] = stops;
+  const next = (x: number) => (Math.floor(x / 24) + 1) * 24;
+  const column = next(rightAt + measure(style, 'Ranking:'));
+  let tabs = '\t';
+  for (let x = next(rightAt + measure(style, 'Preset:')); x < column; x = next(x)) tabs += '\t';
+  const record = lines[at].slice(lines[at].indexOf('\t') + 1);
+  const fits = valueAt + measure(style, record) + 8 <= rightAt;
+  if (fits) lines[at] = lines[at] + '\tPreset:' + tabs + name;
+  else lines.splice(at + 1, 0, '\t\tPreset:' + tabs + name);
+  return lines.join('\r');
+}

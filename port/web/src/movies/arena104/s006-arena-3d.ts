@@ -120,6 +120,11 @@ export function rankatspel(): number {
   return 0;
 }
 
+/** A match between two unranked robots of one preset (lobby060_ getRankClass): its rounds are reported for their records. */
+export function presetMatch(): boolean {
+  return !voidp(G.gLobbydata) && eq(getaProp(G.gLobbydata, sym('presetgame')), 1);
+}
+
 export function initWheels(robot: Group3D, rd: LPropList, robotNumber: number, robotSprite: number) {
   const q = (rd.getaProp(sym('hjul')) as LList).getAt(1);
   const modelList = getaProp(getaProp(G.gPartDescription, q), sym('model'));

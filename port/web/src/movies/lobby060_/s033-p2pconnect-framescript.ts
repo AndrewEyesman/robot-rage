@@ -130,7 +130,7 @@ export class P2PConnectFramescript extends Behavior {
             const tList = value(netTextResult(this.netId)) as LPropList;
             // A never-saved opponent fights as the empty robot (movies/fixes.ts).
             if (gameFixes.emptyRobot) tList.setaProp(sym('propertyList'), withRobotDefaults(dot(tList, 'propertyList')));
-            getRankClass(dot(tList, 'score'));
+            getRankClass(dot(tList, 'score'), dot(tList, 'preset'));
             G.gOpponentProplist = dot(tList, 'propertyList');
             od().setaProp(sym('propertyList'), dot(tList, 'propertyList'));
             od().setaProp(sym('score'), dot(tList, 'score'));

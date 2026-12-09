@@ -31,12 +31,13 @@
 
 import { createHash } from "node:crypto";
 import { toLingo, raw, parseLingo, LingoPropList } from "./lingo.mjs";
-import { checkSave, ledgerOf, payCredits, queueCredit } from "./economy.mjs";
+import { checkSave, ledgerFor, ledgerOf, payCredits, queueCredit } from "./economy.mjs";
 import { createResults } from "./results.mjs";
 import { LIMITS, Lockout, Window } from "./limits.mjs";
 import { mapProblem, memberProblem, robotDataProblem, robotNameProblem } from "./robotdata.mjs";
 import { redact, redactReply } from "./logs.mjs";
 import { abuseReports, accountRecord } from "./moderation.mjs";
+import { isUnranked, nickRankProblem, presetById, presetPropertyList, worthOf } from "./presets.mjs";
 
 const MAX_ROBOTS = 5;
 const MAP_SAVE_WINDOW_MS = 30 * 60_000; // a session-less paint map save must follow its owner's own request this closely
@@ -87,6 +88,17 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
         statsOf(own).draw++;
         statsOf(opponent).draw++;
       }
+    },
+    // Two unranked robots of one preset (presets.mjs): their record, no score.
+    onRecord(winner, own, opponent) {
+      if (!winner) {
+        statsOf(own).draw++;
+        statsOf(opponent).draw++;
+        return;
+      }
+      const [w, l] = winner === own.robotid ? [own, opponent] : [opponent, own];
+      statsOf(w).Win++;
+      statsOf(l).lose++;
     },
   });
 
@@ -184,21 +196,34 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
     getmyrobots(p, member) {
       // The garage screen places each robot in row `entry.count`, which an
       // explicit #count property answers before the built-in list length.
+      // #preset: an unranked robot's preset (presets.mjs), for the port's robot list.
       const robotlist = store.robotsOf(member.id).map((r, i) => ({
         count: i + 1,
         robotid: r.robotid,
         robotname: r.robotname,
+        ...(r.preset ? { preset: r.preset } : {}),
       }));
       return { err: 0, robotlist };
     },
 
+    // `preset` (the port's create box): an unranked robot starting with that preset
+    // (presets.mjs); none, a ranked robot as in the original.
     createrobot(p, member) {
       const robotname = (p.robotname || "").trim();
-      if (robotNameProblem(robotname)) return { err: -1 };
+      const preset = p.preset ? presetById(p.preset) : undefined;
+      if (robotNameProblem(robotname) || (p.preset && !preset)) return { err: -1 };
       if (store.robotByName(robotname)) return { err: -104 };
       if (store.robotsOf(member.id).length >= MAX_ROBOTS) return { err: -105 };
       const robot = store.createRobot(member.id, robotname);
+      if (preset) {
+        robot.preset = preset.id;
+        robot.propertyList = presetPropertyList(preset);
+      }
       ledgerOf(robot);
+      if (preset) {
+        store.save();
+        log(`unranked robot ${robot.robotname} created with preset ${preset.id}`);
+      }
       return { err: 0, robotid: robot.robotid };
     },
 
@@ -267,6 +292,15 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
       if (isEmptyList(p.proplist)) {
         // A never-saved robot ([], the regression fixture resets one): the client
         // fills in the empty robot, checked against the same ledger on its next save.
+        // An unranked robot goes back to its preset's start instead (the client's empty
+        // robot would have the original's 50 credits).
+        const preset = presetById(robot.preset);
+        if (preset) {
+          robot.propertyList = presetPropertyList(preset);
+          robot.ledger = ledgerFor(robot.propertyList);
+          store.save();
+          return { err: 0 };
+        }
         robot.propertyList = "[]";
         store.save();
         return { err: 0 };
@@ -276,7 +310,8 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
         log(`save of ${robot.robotname} refused: ${shape}`);
         return { err: -1 };
       }
-      const check = checkSave(ledgerOf(robot), p.proplist, robot.propertyList);
+      // An unranked robot's money is its worth less its parts (presets.mjs): sales refund in full.
+      const check = checkSave(ledgerOf(robot), p.proplist, robot.propertyList, { worth: worthOf(robot) });
       if (!check.ok) {
         log(`economy: save of ${robot.robotname} refused: ${check.reason}`);
         return { err: -1 };
@@ -360,7 +395,8 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
     admingrant(p) {
       const robot = store.robot(p.robot) ?? store.robotByName(String(p.robot ?? ""));
       const amount = Number(p.amount);
-      if (!robot || !Number.isInteger(amount)) return { err: -1 };
+      // An unranked robot's money is its preset's (presets.mjs): no grants.
+      if (!robot || !Number.isInteger(amount) || isUnranked(robot)) return { err: -1 };
       const value = queueCredit(robot, amount, "admin grant", { set: p.set === "1" });
       store.save();
       log(`economy: admin grant of ${value} to ${robot.robotname}`);
@@ -418,7 +454,8 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
     // The top HISCORE_SIZE robots that have finished a match or have a score; the
     // garage's Highscore page scrolls through however many come.
     gethiscore() {
-      const played = (r) => (r.score ?? DEFAULT_SCORE) > 0 || Object.values(r.stats ?? {}).some((n) => n > 0);
+      // Unranked robots (presets.mjs) are never on it.
+      const played = (r) => !isUnranked(r) && ((r.score ?? DEFAULT_SCORE) > 0 || Object.values(r.stats ?? {}).some((n) => n > 0));
       const hiscore = store
         .allRobots()
         .filter(played)
@@ -512,6 +549,9 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
       // Logins are email addresses; other players only see the local part.
       UserLibName: (store.memberById(robot.memberId)?.name ?? "").split("@")[0],
       score: robot.score ?? DEFAULT_SCORE,
+      // An unranked robot's preset (presets.mjs); "" for a ranked robot. The original
+      // client ignores properties it doesn't know.
+      preset: robot.preset ?? "",
     };
   }
 
@@ -612,8 +652,14 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
    * be the robot's owner's; any other (the original sends an empty PASS, so do old clients
    * and tools) passes unless IRC_REQUIRE_SESSION.
    */
-  function ircRefused(name, pass) {
+  function ircRefused(name, pass, rankChar) {
     if (robotBan(name)) return "banned";
+    // The nick's rank character: an unranked robot's preset letter, a ranked robot's digit (presets.mjs).
+    const named = store.robotByName(String(name ?? "").trim());
+    if (named && rankChar !== undefined) {
+      const problem = nickRankProblem(named, rankChar);
+      if (problem) return problem;
+    }
     const member = pass ? sessionMember(String(pass)) : undefined;
     if (!member) return limits.ircRequireSession ? "Session required" : undefined;
     const robot = store.robotByName(String(name ?? "").trim());

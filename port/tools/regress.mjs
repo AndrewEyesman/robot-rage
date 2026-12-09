@@ -396,6 +396,55 @@ const CHECKS = [
     ],
   },
   {
+    // Unranked robots (gameFixes.presets, movies/presets.ts): NEW ROBOT asks ranked or
+    // unranked; UNRANKED shows the presets, a preset the name panel saying which; the robot
+    // is created with it (the server's start: 10 000 credits), its row
+    // says UNRANKED, the garage has the parts, and the lobby's nick carries the preset's letter.
+    name: 'login-unranked-robot',
+    url: '/game.html',
+    setup: async () => {
+      await ensureAccount('sandbox@home.lan', 'rage2005', 'Sandbase');
+      await deleteRobotNamed('sandbox@home.lan', 'rage2005', 'Sandy');
+    },
+    teardown: () => deleteRobotNamed('sandbox@home.lan', 'rage2005', 'Sandy'),
+    steps: [
+      ['expect', 'login movie running', `p.movie.name === 'login013_'`, 15000],
+      ['wait', 500],
+      ['click', 310, 148],
+      ['click', 400, 222],
+      ['type', 'sandbox@home.lan'],
+      ['click', 400, 260],
+      ['type', 'rage2005'],
+      ['click', 475, 309],
+      ['expect', 'robot list loaded', `p.member('robotname1').text === 'Sandbase'`, 15000],
+      ['click', 207, 411],
+      ['expect', 'NEW ROBOT asks what kind of robot, the name panel stays away', `p.sprites.some((s) => s.visible && s.member?.text === 'What kind of robot?') && p.sprite(24).locV < 0`, 2000],
+      ['wait', 300],
+      ['shot', 'login-create-kind'],
+      ['click', 362, 177],
+      ['expect', 'UNRANKED shows the six presets', `['250 CREDITS', '500 CREDITS', '1K CREDITS', '2.5K CREDITS', '5K CREDITS', '10K CREDITS'].every((t) => p.sprites.some((s) => s.visible && s.member?.text === t))`, 2000],
+      ['click', 362, 239],
+      ['expect', 'a preset opens the name panel, saying which robot it will be', `p.sprite(24).locV >= 0 && p.sprites.some((s) => s.visible && (s.member?.text ?? '').startsWith('Unranked robot') && s.member.text.endsWith('10,000 credits'))`, 2000],
+      ['type', 'sandy'],
+      ['click', 360, 273],
+      ['expect', 'created: its row says UNRANKED with its preset', `p.member('robotname2').text.toLowerCase() === 'sandy' && p.sprites.some((s) => s.visible && s.member?.text === 'UNRANKED \u00b7 10K')`, 15000],
+      ['expect', 'the box closed', `!p.sprites.some((s) => s.visible && s.member?.text === 'What kind of robot?') && p.sprite(24).locV < 0`, 1000],
+      // A ranked robot's box is the original's: RANKED goes straight to the name panel, and CANCEL closes it.
+      ['click', 207, 411],
+      ['click', 242, 177],
+      ['expect', 'RANKED opens the original name panel, with no preset line', `p.sprite(24).locV >= 0 && !p.sprites.some((s) => s.visible && /Unranked robot/.test(s.member?.text ?? ''))`, 2000],
+      ['click', 241, 273],
+      ['expect', 'CANCEL closes it', `p.sprite(24).locV < 0`, 1000],
+      ['click', 300, 262],
+      ['click', 480, 375],
+      ['expect', 'garage loaded', `p.movie.name === 'factory0604' && p.frameLabel === 'build'`, 25000],
+      ['expect', 'the robot has its preset: 10 000 credits', `(() => { const pl = p.globals.gUserData.getaProp('propertyList'); return pl.getaProp('money') === 10000 && String(p.globals.gUserData.getaProp('preset')) === '10k'; })()`, 2000],
+      ['click', 730, 474],
+      ['expect', 'in the lobby, its nick carries the preset letter for the ranking digit', `p.movie.name === 'lobby060_' && String(p.globals.gIRC?.pIRCUserID ?? '').startsWith('_Rf')`, 40000],
+      ['expect', 'and the server took the nick', `p.frame >= 10`, 20000],
+    ],
+  },
+  {
     // An email address wider than the login screen's box (#59): the box scrolls it by
     // cutting its front off the field's text, which logging in used to read.
     name: 'login-long-email',
@@ -486,7 +535,10 @@ const CHECKS = [
       ['expect', 'logged in', `p.member('robotname1').text === 'Crusher'`, 15000],
       ['expect', 'the keyboard closes with the fields', `document.activeElement !== p.el.querySelector('input')`, 2000],
       ['tapAt', `(() => { const s = p.sprites.find((s) => s.scriptInstanceList.some((b) => b.constructor.name === 'Newbtn')); const b = s.bounds; return [(b.left + b.right) / 2, (b.top + b.bottom) / 2]; })()`],
-      ['expect', "NEW's script gives the robot name field the focus on the release: the keyboard opens", `p.keyboardFocusSprite === 25 && document.activeElement === p.el.querySelector('input') && document.activeElement.type === 'text'`, 2000],
+      // NEW asks first what kind of robot (gameFixes.presets): RANKED opens the name panel.
+      ['expect', 'NEW opens the create box', `p.sprites.some((s) => s.visible && s.member?.text === 'What kind of robot?')`, 2000],
+      ['tap', 242, 177],
+      ['expect', "RANKED's script gives the robot name field the focus on the release: the keyboard opens", `p.keyboardFocusSprite === 25 && document.activeElement === p.el.querySelector('input') && document.activeElement.type === 'text'`, 2000],
       ['insert', 'Tapper'],
       ['expect', 'and types into it', `p.sprite(25).member.text === 'Tapper'`, 2000],
       ['eval', `(() => { for (let i = 0; i < 2; i++) { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', keyCode: 8, bubbles: true, cancelable: true }));
@@ -1293,6 +1345,13 @@ async function ensureAccount(email, password, robot) {
   }
   const sid = JSON.parse(lingoField(login, 'sid'));
   if (!new RegExp(`robotname: "${robot}"`).test(await mainAsp({ action: 'getmyrobots', sessionid: sid }))) await mainAsp({ action: 'createrobot', robotname: robot, sessionid: sid });
+}
+
+/** Deletes an account's robot by name, if it has one. */
+async function deleteRobotNamed(email, password, robot) {
+  const sid = JSON.parse(lingoField(await mainAsp({ action: 'loginmember', membername: email, password }), 'sid'));
+  const m = (await mainAsp({ action: 'getmyrobots', sessionid: sid })).match(new RegExp(`#robotid: (\\d+), #robotname: "${robot}"`, 'i'));
+  if (m) await mainAsp({ action: 'deleterobot', robotid: m[1], sessionid: sid });
 }
 
 async function ensureRegressAccount() {

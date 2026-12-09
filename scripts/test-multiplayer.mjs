@@ -487,6 +487,113 @@ try {
     assert.equal(prop(wrongWinner, "err"), "-1");
   });
 
+  // ---------------------------------------------------------------- unranked robots
+  await step("unranked robots: a preset's start, no ranked rounds, no highscore, the preset in the nick", async () => {
+    const { PRESETS } = await import("../server/presets.mjs");
+    const login = await mainAsp({ action: "createmember", membername: "sandbox@test", password: "pw" });
+    const sid = prop(login, "sid");
+    assert.equal(prop(await mainAsp({ action: "createrobot", sessionid: sid, robotname: "Toybox", preset: "nope" }), "err"), "-1", "an unknown preset is refused");
+    const made = await mainAsp({ action: "createrobot", sessionid: sid, robotname: "Toybox", preset: "10k" });
+    assert.equal(prop(made, "err"), "0");
+    const u = { sid, robotname: "Toybox", robotid: Number(prop(made, "robotid")) };
+    // Its start: 10000 credits, accepted by the client's checksum as saved data.
+    const loaded = await mainAsp({ action: "getrobot", sessionid: sid, robotid: u.robotid });
+    assert.equal(prop(loaded, "preset"), "10k");
+    assert.match(loaded, /#inventory: \[\], #money: 10000,/);
+    assert.match(loaded, /#info1: -8888,/);
+    assert.match(await mainAsp({ action: "getmyrobots", sessionid: sid }), /#robotname: "Toybox", #preset: "10k"/);
+    assert.equal(prop(await mainAsp({ action: "getrobotall", robotid: a.robotid }), "preset"), "", "a ranked robot's preset is empty");
+    // It buys and sells as any robot, but a sale refunds in full: a Large Chassi (400) installed, the
+    // small one (150) sold back. A client counting 90% for the sale (9735) gets the rest back.
+    const base = loaded.match(/#propertyList: (\[.*?\]), #friendslist/)[1];
+    const saveU = (t) => mainAsp({ action: "setrobot", sessionid: sid, robotid: u.robotid, robotname: u.robotname, proplist: t, economy: 1 });
+    const withMoney = (t, money) => t.replace(/#money: -?\d+/, `#money: ${money}`).replace(/#info1: -?\d+/, `#info1: ${1112 - money}`);
+    const text = withMoney(base.replace("#ram: [#r1]", "#ram: [#r3]"), 9735);
+    assert.equal(prop(await saveU(text), "money"), "9750");
+    // A Super Pack bought (2100) and its parts sold back (2220 at their prices) brings back the 2100, no more.
+    const pack = "#v1, #v9, #v4, #v16, #v17, #v3, #b3";
+    assert.equal(prop(await saveU(withMoney(text.replace("#inventory: []", `#inventory: [${pack}]`), 7650)), "money"), "7650");
+    assert.equal(prop(await saveU(withMoney(text, 99999)), "money"), "9750", "selling the pack's parts mints nothing");
+    // Buying more than it has is refused.
+    assert.equal(prop(await saveU(withMoney(text.replace("#inventory: []", `#inventory: [${pack}, #v31, #v32, #v33, #v34, #v35, #v36, #v37, ${", #r3".repeat(25).slice(2)}]`), 0)), "err"), "-1", "25 Large Chassis (10 000) and both packs are beyond its 10 375");
+    // A match with it is unranked: both reports agree, nothing changes on either robot.
+    const before = await card(a);
+    await startMatch(u, a);
+    await report(u, a, u.robotid);
+    await report(a, u, u.robotid);
+    assert.deepEqual(await card(u), { score: 0, win: 0, lose: 0, draw: 0 });
+    assert.deepEqual(await card(a), before);
+    assert.equal(prop(await saveU(text), "money"), "9750", "no prize");
+    // Two unranked robots of one preset record wins, losses and ties (no score, no prize); a different preset records nothing.
+    // (On the test's other accounts: a new one would run into the accounts-per-day limit later on.)
+    const twin = { sid: b.sid, robotname: "Twin", robotid: Number(prop(await mainAsp({ action: "createrobot", sessionid: b.sid, robotname: "Twin", preset: "10k" }), "robotid")) };
+    const other = { sid: a.sid, robotname: "Small", robotid: Number(prop(await mainAsp({ action: "createrobot", sessionid: a.sid, robotname: "Small", preset: "500" }), "robotid")) };
+    await startMatch(u, twin);
+    await report(u, twin, u.robotid);
+    await report(twin, u, u.robotid);
+    await report(u, twin, 0);
+    await report(twin, u, 0);
+    assert.deepEqual(await card(u), { score: 0, win: 1, lose: 0, draw: 1 }, "same preset: recorded, no score");
+    assert.deepEqual(await card(twin), { score: 0, win: 0, lose: 1, draw: 1 });
+    assert.equal(prop(await saveU(text), "money"), "9750", "and no prize");
+    await startMatch(u, other);
+    await report(u, other, u.robotid);
+    await report(other, u, u.robotid);
+    assert.deepEqual(await card(u), { score: 0, win: 1, lose: 0, draw: 1 }, "another preset records nothing");
+    assert.deepEqual(await card(other), { score: 0, win: 0, lose: 0, draw: 0 });
+    // A lone report in such a friendly (an old client thinking it ranked) is ignored: no claim, so no void on the silent side.
+    await startMatch(a, u);
+    assert.equal(prop(await report(a, u, a.robotid), "err"), "0");
+    await sleep(600);
+    assert.deepEqual(await card(a), before, "a ranked robot's lone claim against an unranked one counts nothing");
+    const friendly = Object.values(JSON.parse(readFileSync(join(dataDir, "db.json"), "utf8")).matches).filter((m) => m.host === a.robotid && m.guest === u.robotid).at(-1);
+    assert.ok(friendly?.friendly, "the match is a friendly");
+    assert.deepEqual(friendly.pending, {}, "and holds no claim that could become a void against the silent side");
+    // Never on the highscore, though it has a record now.
+    assert.doesNotMatch(await mainAsp({ action: "gethiscore" }), /Toybox/);
+    // Each preset starts as described; the client's table agrees with the server's.
+    const client = readFileSync(join(ROOT, "port/web/src/movies/presets.ts"), "utf8");
+    for (const p of PRESETS) {
+      assert.match(client, new RegExp(`id: '${p.id}', letter: '${p.letter}'`), `the client knows preset ${p.id} as letter ${p.letter}`);
+      const r = await mainAsp({ action: "createrobot", sessionid: sid, robotname: `Preset ${p.id}`, preset: p.id });
+      assert.equal(prop(r, "err"), "0", `preset ${p.id} created`);
+      const t = await mainAsp({ action: "getrobot", sessionid: sid, robotid: prop(r, "robotid") });
+      assert.match(t, new RegExp(`#inventory: \\[${p.inventory.map((x) => `#${x}`).join(", ")}\\], #money: ${p.money},`));
+      // (Deleted again: an account holds five robots.)
+      await mainAsp({ action: "deleterobot", sessionid: sid, robotid: prop(r, "robotid") });
+    }
+    // An empty save (the regression fixture's reset) puts an unranked robot back at its preset's start, not the original's 50 credits.
+    assert.equal(prop(await saveU("[]"), "err"), "0");
+    assert.match(await mainAsp({ action: "getrobot", sessionid: sid, robotid: u.robotid }), /#inventory: \[\], #money: 10000,/);
+    assert.equal(prop(await saveU(text), "money"), "9750", "and its next save is checked against its worth");
+    // No admin grants for an unranked robot.
+    assert.equal(prop(await mainAsp({ action: "admingrant", robot: u.robotid, amount: 500, token: ADMIN_TOKEN }), "err"), "-1");
+    // Part names are the catalogue's own: "constructor" is no part (it used to make the money NaN).
+    assert.equal(prop(await saveU(text.replace("#inventory: []", "#inventory: [#constructor]")), "err"), "-1");
+    // The lobby nick: the preset's letter where a ranked robot has its digit, checked by the server.
+    const ok = await Irc.connect("10.3.4.1");
+    await ok.login("_RfToybox0000", sid);
+    ok.ws.close();
+    const hiding = await Irc.connect("10.3.4.2");
+    hiding.send(`PASS ${sid}`);
+    hiding.send("NICK _R0Toybox0000");
+    await waitFor(() => hiding.closed, "an unranked robot posing as ranked refused");
+    assert.ok(hiding.lines.some((l) => /^ERROR .*Unranked robot/.test(l)), hiding.lines.join("\n"));
+    const posing = await Irc.connect("10.3.4.3");
+    posing.send(`PASS ${a.sid}`);
+    posing.send("NICK _RaCrusher0000");
+    await waitFor(() => posing.closed, "a ranked robot posing as unranked refused");
+    // A ranking digit beyond the client's six classes (it broke other players' room lists) is refused, and so is a lowercase "_r" nick, which the client reads the same.
+    const beyond = await Irc.connect("10.3.4.4");
+    beyond.send(`PASS ${a.sid}`);
+    beyond.send("NICK _R7Crusher0000");
+    await waitFor(() => beyond.closed, "a ranking digit beyond 5 refused");
+    const lower = await Irc.connect("10.3.4.5");
+    lower.send(`PASS ${sid}`);
+    lower.send("NICK _r0Toybox0000");
+    await waitFor(() => lower.closed, "a lowercase nick posing as ranked refused");
+  });
+
   // ---------------------------------------------------------------- economy
   const robotText = ({ ram = ["r1"], torn = [], hjul = ["h2"], motor = ["ma1"], batteri = ["b1"], vapen = [], inventory = [], money = 50, pansar = 50 } = {}) => {
     const l = (xs) => `[${xs.map((x) => `#${x}`).join(", ")}]`;

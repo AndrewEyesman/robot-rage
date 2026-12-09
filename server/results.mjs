@@ -33,11 +33,21 @@
 // starts play unranked: the rounds are checked as usual but change no stats or
 // scores and pay nothing.
 //
+// Unranked robots (presets.mjs): a match with one in it is unranked from its start, like
+// the win-trading limit's, whatever its rounds' reports say. Two unranked robots of the
+// same preset (a fair fight) still record their wins, losses and ties (`onRecord`), with
+// no score or prize, under the same per-pair daily limit as ranked matches. Any other
+// match with an unranked robot is a friendly (`friendly`): the port's clients don't
+// report it, and a report for it (an old client's, or anyone's) is ignored, so it can
+// neither count nor put a void on the silent side.
+//
 // Prizes mirror the arena's "update m" (behavior 167): a ranked match the player
 // didn't lose (rounds won >= rounds lost) pays 10 credits per round won, here
 // counted over confirmed rounds only. A robot's matches are settled when its
 // owner next loads or saves the robot (after its last unconfirmed report has had
 // time to be confirmed); the prize becomes a pending credit (economy).
+
+import { isUnranked } from "./presets.mjs";
 
 export const REPORT_WINDOW_MS = 30_000; // default: a round's two reports must arrive this close together
 export const WALKOVER_MS = 60_000; // a walkover claim and the other side's leaving must be this close together
@@ -50,10 +60,11 @@ const MAX_VOIDS = 30; // the voids a match record keeps
 export const PRIZE_PER_ROUND = 10;
 
 /**
- * `onRound(winner, own, opponent)`: a ranked round counted (robots). `robot(id)`: a
+ * `onRound(winner, own, opponent)`: a ranked round counted (robots); `onRecord`: the
+ * same for a round between two robots of one preset (wins and losses only). `robot(id)`: a
  * robot by id. `reportWindowMs`, `walkoverMs`, `rankedPerPairPerDay` (0: no limit): limits.mjs.
  */
-export function createResults(store, log, { onRound, robot = (id) => store.robot(id), reportWindowMs = REPORT_WINDOW_MS, walkoverMs = WALKOVER_MS, rankedPerPairPerDay = 0 }) {
+export function createResults(store, log, { onRound, onRecord = () => {}, robot = (id) => store.robot(id), reportWindowMs = REPORT_WINDOW_MS, walkoverMs = WALKOVER_MS, rankedPerPairPerDay = 0 }) {
   const REPORT_WINDOW_MS = reportWindowMs;
   const WALKOVER_MS = walkoverMs;
   // A lone claim is void once it can be neither confirmed nor a walkover.
@@ -104,8 +115,12 @@ export function createResults(store, log, { onRound, robot = (id) => store.robot
     const id = String(store.nextId());
     // Ranked matches with a confirmed round between these two accounts in the last day.
     const members = [host.memberId, guest.memberId].sort().join(":");
-    const today = Object.values(matches()).filter((x) => x.members === members && x.rounds > 0 && !x.unranked && now - x.started < DAY_MS).length;
-    const unranked = rankedPerPairPerDay > 0 && today >= rankedPerPairPerDay;
+    const today = Object.values(matches()).filter((x) => x.members === members && x.rounds > 0 && (!x.unranked || x.samePreset) && now - x.started < DAY_MS).length;
+    const overLimit = rankedPerPairPerDay > 0 && today >= rankedPerPairPerDay;
+    const unrankedRobot = isUnranked(host) || isUnranked(guest);
+    const samePreset = isUnranked(host) && host.preset === guest.preset && !overLimit;
+    const friendly = unrankedRobot && !samePreset;
+    const unranked = unrankedRobot || overLimit;
     const m = {
       id,
       host: host.robotid,
@@ -115,6 +130,8 @@ export function createResults(store, log, { onRound, robot = (id) => store.robot
       last: now,
       authenticated,
       unranked,
+      ...(samePreset ? { samePreset: true } : {}),
+      ...(friendly ? { friendly: true } : {}),
       rounds: 0,
       tally: { [host.robotid]: { won: 0, lost: 0, draw: 0 }, [guest.robotid]: { won: 0, lost: 0, draw: 0 } },
       pending: {},
@@ -122,7 +139,7 @@ export function createResults(store, log, { onRound, robot = (id) => store.robot
     };
     matches()[id] = m;
     store.save();
-    log("match started", id, host.robotname, "vs", guest.robotname, authenticated ? "" : "(no session)", unranked ? `(unranked: ${today} ranked matches between these accounts today)` : "");
+    log("match started", id, host.robotname, "vs", guest.robotname, authenticated ? "" : "(no session)", unrankedRobot ? "(unranked robot)" : unranked ? `(unranked: ${today} ranked matches between these accounts today)` : "");
     return m;
   }
 
@@ -141,6 +158,7 @@ export function createResults(store, log, { onRound, robot = (id) => store.robot
       t[loser].lost++;
     }
     if (!m.unranked) onRound(winner, own, opponent);
+    else if (m.samePreset) onRecord(winner, own, opponent);
     if (t[m.host].won >= WINS_TO_END || t[m.guest].won >= WINS_TO_END || m.rounds >= MAX_ROUNDS) m.closed = true;
   }
 
@@ -232,6 +250,10 @@ export function createResults(store, log, { onRound, robot = (id) => store.robot
     if (!m) {
       log("result ignored: no started match", own.robotname, "vs", opponent.robotname);
       return "nomatch";
+    }
+    if (m.friendly) {
+      log("result ignored: a friendly with an unranked robot", own.robotname, "vs", opponent.robotname);
+      return "friendly";
     }
     resolve(m, now);
     if (m.closed) return "over";

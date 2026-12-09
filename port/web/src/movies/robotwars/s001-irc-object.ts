@@ -10,6 +10,7 @@ import {
   stringp, sym, value, voidp, word, wordCount, type LValue,
 } from '../../lingo';
 import { gameFixes } from '../fixes';
+import { myPreset } from '../presets';
 import { JumpMovie } from './s007-jump-movie';
 import { AddDebugLog, FormatUserName, Num2Hex, SearchAndReplace, makeCheckSum } from './s004-new-init';
 import { isBehindRouter } from './s005-changes';
@@ -430,7 +431,10 @@ export class IRC_OBJECT {
     sendSprite(1, 'makedoktor');
     put('***');
     this.pIRCUserName = tUsername;
-    tUsername = '_R' + lingoString(callMovie('getrankingindex', dot(G.gUserData, 'score'))) + chars(tUsername, 3, tUsername.length);
+    // An unranked robot's nick has its preset's letter for the ranking digit (movies/presets.ts),
+    // whatever ?quirks says: the server refuses an unranked robot's nick without it.
+    const preset = myPreset();
+    tUsername = '_R' + (preset ? preset.letter : lingoString(callMovie('getrankingindex', dot(G.gUserData, 'score')))) + chars(tUsername, 3, tUsername.length);
     this.pIRCUserID = tUsername + this.ipcode;
     this.pIRCUserPassword = password;
     this.pIRCip = serverip;

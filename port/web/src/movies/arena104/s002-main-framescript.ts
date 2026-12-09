@@ -19,7 +19,7 @@ import { FilterBadLanguage, FilterBadLanguage2 } from '../robotwars/s065-badlang
 import { RobotWarsReceive, RobotWarsSend } from '../robotwars/s019-net-lingo';
 import { playsound } from '../robotwars/s030-soundscript';
 import { CameraScript } from './s007-camera-script';
-import { UpdateBatteryHeight, UpdatePansarWidth, VectorToPoint, rankatspel, theOVerlay } from './s006-arena-3d';
+import { UpdateBatteryHeight, UpdatePansarWidth, VectorToPoint, presetMatch, rankatspel, theOVerlay } from './s006-arena-3d';
 import { eq, n, pget, pset, setSp, sp, world } from './util';
 
 // global gDelay, gTimeDiff, gBatt, gFrame, gGamePlace, gCamera, gLastReceivedTime,
@@ -198,6 +198,9 @@ export class MainFramescript {
 
   makeTie() {
     G.gMatchResult = s('tie');
+    // A tie has no winner: a winner left from an earlier round that wasn't reported
+    // (sendResult clears it) would be reported for this one (port fix).
+    G.gWinnerID = undefined;
     this.gameover();
     sendSprite(211, s('addChatLine'), score());
   }
@@ -562,7 +565,8 @@ export class MainFramescript {
         this.state = s('done');
         put('lost, dont send');
       }
-      if (!rankatspel()) {
+      // Unranked robots of one preset report too, for their records (movies/presets.ts).
+      if (!rankatspel() && !presetMatch()) {
         this.state = s('done');
         put('not ranked, dont send');
       }
@@ -570,6 +574,8 @@ export class MainFramescript {
         this.state = s('done');
         put('pong is too high, dont send');
       }
+      // A round not reported leaves no winner for the next one (port fix; sendResult clears it).
+      if (this.state === s('done')) G.gWinnerID = undefined;
     } else if (st === s('sendResult')) {
       const infoList = new LPropList();
       if (G.gWinnerID === undefined) {

@@ -15,6 +15,7 @@ import { isBehindRouter } from '../robotwars/s005-changes';
 import { getMyIP } from '../robotwars/s034-get-my-ip';
 import { getranking } from '../robotwars/s240-getranking';
 import { gameFixes } from '../fixes';
+import { myPreset, presetById } from '../presets';
 import { eq, setMU } from './util';
 
 // global SMUSmuInstance, P2PmuInstanceListen, P2PmuInstanceConnect, gLobbydata, gOnline,
@@ -249,8 +250,23 @@ export function ReplaceWord(txt: LValue, src?: LValue, dst?: LValue): string {
   return t;
 }
 
-export function getRankClass(tScore: LValue): string {
+/**
+ * Whether a match with this robot plays for points and credits (#rankgame), and the
+ * card's sentence saying so. `tPreset`: the other robot's #preset; an unranked robot on
+ * either side (movies/presets.ts) never plays a ranked match.
+ */
+export function getRankClass(tScore: LValue, tPreset?: LValue): string {
   const gl = G.gLobbydata as LPropList;
+  // Whatever ?quirks says: the server decides the same (results.mjs).
+  const theirs = presetById(tPreset);
+  const mine = myPreset();
+  // Two robots of one preset record their wins and losses (#presetgame: the arena reports the rounds).
+  gl.setaProp(sym('presetgame'), theirs && mine && theirs.id === mine.id ? 1 : 0);
+  if (theirs || mine) {
+    gl.setaProp(sym('rankgame'), 0);
+    if (theirs && mine && theirs.id === mine.id) return 'Same preset as yours: wins and losses are recorded.';
+    return theirs ? 'This robot is unranked. You will only fight for glory.' : 'Your robot is unranked. You will only fight for glory.';
+  }
   if (getranking(num(tScore)) === getranking(num(dot(G.gUserData, 'score')))) {
     gl.setaProp(sym('rankgame'), 1);
     return ReplaceWord(member('rankclassok_text').text);
