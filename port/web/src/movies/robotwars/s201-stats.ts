@@ -32,7 +32,7 @@ export class StatsBehavior extends Behavior {
       const points = lingoString(dot(G.gUserData, 'score'));
       // An unranked robot (movies/presets.ts) has its preset for a ranking.
       const preset = gameFixes.presets ? myPreset() : undefined;
-      const ranking = preset ? `Unranked (${preset.tag})` : getranking(Number(dot(G.gUserData, 'score')));
+      const ranking = preset ? `Unranked (${preset.name})` : getranking(Number(dot(G.gUserData, 'score')));
       const gs = dot(G.gUserData, 'GameStats');
       const Matches = concatSpace(concatSpace(concatSpace(concatSpace(lingoString(dot(gs, 'Win')), '/'), lingoString(dot(gs, 'lose'))), '/'), lingoString(dot(gs, 'draw')));
       sprite(this.sp).member.text = 'Name: ' + robotname + RETURN + 'Won/Lost/Ties: ' + TAB + Matches + RETURN + 'Points: ' + TAB + points + RETURN + 'Ranking: ' + TAB + lingoString(ranking);

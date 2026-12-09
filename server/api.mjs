@@ -37,7 +37,7 @@ import { LIMITS, Lockout, Window } from "./limits.mjs";
 import { mapProblem, memberProblem, robotDataProblem, robotNameProblem } from "./robotdata.mjs";
 import { redact, redactReply } from "./logs.mjs";
 import { abuseReports, accountRecord } from "./moderation.mjs";
-import { isUnranked, nickRankProblem, presetById, presetPropertyList, worthOf } from "./presets.mjs";
+import { isUnranked, nickRankProblem, offeredPreset, presetById, presetPropertyList, worthOf } from "./presets.mjs";
 
 const MAX_ROBOTS = 5;
 const MAP_SAVE_WINDOW_MS = 30 * 60_000; // a session-less paint map save must follow its owner's own request this closely
@@ -207,10 +207,10 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
     },
 
     // `preset` (the port's create box): an unranked robot starting with that preset
-    // (presets.mjs); none, a ranked robot as in the original.
+    // (presets.mjs), one still offered; none, a ranked robot as in the original.
     createrobot(p, member) {
       const robotname = (p.robotname || "").trim();
-      const preset = p.preset ? presetById(p.preset) : undefined;
+      const preset = p.preset ? offeredPreset(p.preset) : undefined;
       if (robotNameProblem(robotname) || (p.preset && !preset)) return { err: -1 };
       if (store.robotByName(robotname)) return { err: -104 };
       if (store.robotsOf(member.id).length >= MAX_ROBOTS) return { err: -105 };

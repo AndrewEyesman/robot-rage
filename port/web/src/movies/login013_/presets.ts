@@ -16,7 +16,7 @@
 
 import { Behavior, DColor, TextMember, member, newCastMember, sendSprite, sprite, the, type DImage } from '../../director';
 import { EMPTY, num, rgb, sym } from '../../lingo';
-import { PRESETS, UNRANKED_MARK, UNRANKED_RGB, presetById, unrankedLabel, type Preset } from '../presets';
+import { OFFERED_PRESETS, UNRANKED_MARK, UNRANKED_RGB, presetById, unrankedLabel, type Preset } from '../presets';
 import { ButtonDown } from './s002-button-down';
 
 /** The panel's top left on the stage, where the name panel slides in (sprite 24). */
@@ -277,15 +277,18 @@ function show(next: Step) {
   } else if (next === 'preset') {
     place(cleanPanel(), 0, 0);
     heading('Choose a preset:', 12);
-    PRESETS.forEach((p, i) => {
-      button(p.button, COL[i % 2], 36 + Math.floor(i / 2) * 31, () => choose(p), 12);
+    // One row each: the preset's button, and beside it its credits.
+    OFFERED_PRESETS.forEach((p, i) => {
+      const y = 36 + i * 31;
+      button(p.name.toUpperCase(), COL[0], y, () => choose(p));
+      note(p.credits, COL[1] + 2, y + 7, 124);
     });
     button('BACK', COL[0], 132, () => show('kind'));
   } else if (next === 'name') {
     slideNamePanel(true);
     if (chosen) {
       // Above the panel's own question: which robot this will be.
-      note(`Unranked robot\r${chosen.name}`, 10, 10, PANEL.w - 20, true);
+      note(`Unranked ${chosen.name} robot\r${chosen.credits}`, 10, 10, PANEL.w - 20, true);
     }
   }
 }

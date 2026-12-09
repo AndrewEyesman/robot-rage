@@ -13,22 +13,40 @@
 // its preset. The server checks the nick against the robot (the lobby's admit in
 // index.mjs, api.mjs ircRefused).
 //
+// Three presets are offered, each a different kind of match, named as weight classes
+// across the game (the client's table): Light, 500 (cheap parts); Medium, 1.5k (good parts
+// but not all of them: a maxed robot's hardware alone is 2,100); Max, 10k (everything,
+// Super Packs included: owning every part is about 9,100).
+// The first six presets (250 to 10k) were offered until 2026-12-09; the ones no longer
+// offered are retired: their robots keep them (letter, card, same-preset records) but no
+// new robot can start with one. A letter is never reused.
+//
 // The client keeps its own copy of this table (port/web/src/movies/presets.ts); the
 // two must agree (scripts/test-multiplayer.mjs compares them).
 
 import { EMPTY_ROBOT, cheapestCost } from "./economy.mjs";
 
-/** id: what createrobot sends; letter: the nick's rank character; money and inventory: the robot's start. */
+/**
+ * id: what createrobot sends; letter: the nick's rank character; money and inventory: the
+ * robot's start; retired: no longer offered for a new robot.
+ */
 export const PRESETS = [
-  { id: "250", letter: "a", money: 250, inventory: [] },
+  { id: "250", letter: "a", money: 250, inventory: [], retired: true },
   { id: "500", letter: "b", money: 500, inventory: [] },
-  { id: "1k", letter: "c", money: 1000, inventory: [] },
-  { id: "2.5k", letter: "d", money: 2500, inventory: [] },
-  { id: "5k", letter: "e", money: 5000, inventory: [] },
+  { id: "1k", letter: "c", money: 1000, inventory: [], retired: true },
+  { id: "2.5k", letter: "d", money: 2500, inventory: [], retired: true },
+  { id: "5k", letter: "e", money: 5000, inventory: [], retired: true },
   { id: "10k", letter: "f", money: 10000, inventory: [] },
+  { id: "1.5k", letter: "g", money: 1500, inventory: [] },
 ];
 
 export const presetById = (id) => PRESETS.find((p) => p.id === String(id ?? "").toLowerCase());
+
+/** A preset a new robot may start with (createrobot): one still offered. */
+export const offeredPreset = (id) => {
+  const p = presetById(id);
+  return p && !p.retired ? p : undefined;
+};
 
 /**
  * An unranked robot's worth: its preset's credits and its starter parts. Its money is

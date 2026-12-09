@@ -489,7 +489,7 @@ try {
 
   // ---------------------------------------------------------------- unranked robots
   await step("unranked robots: a preset's start, no ranked rounds, no highscore, the preset in the nick", async () => {
-    const { PRESETS } = await import("../server/presets.mjs");
+    const { PRESETS, nickRankProblem, worthOf } = await import("../server/presets.mjs");
     const login = await mainAsp({ action: "createmember", membername: "sandbox@test", password: "pw" });
     const sid = prop(login, "sid");
     assert.equal(prop(await mainAsp({ action: "createrobot", sessionid: sid, robotname: "Toybox", preset: "nope" }), "err"), "-1", "an unknown preset is refused");
@@ -553,8 +553,18 @@ try {
     assert.doesNotMatch(await mainAsp({ action: "gethiscore" }), /Toybox/);
     // Each preset starts as described; the client's table agrees with the server's.
     const client = readFileSync(join(ROOT, "port/web/src/movies/presets.ts"), "utf8");
+    assert.equal(new Set(PRESETS.map((p) => p.letter)).size, PRESETS.length, "each preset has its own letter");
     for (const p of PRESETS) {
-      assert.match(client, new RegExp(`id: '${p.id}', letter: '${p.letter}'`), `the client knows preset ${p.id} as letter ${p.letter}`);
+      const line = client.split("\n").find((l) => l.includes(`{ id: '${p.id}', letter: '${p.letter}'`));
+      assert.ok(line, `the client knows preset ${p.id} as letter ${p.letter}`);
+      assert.equal(line.includes("retired: true"), !!p.retired, `and as ${p.retired ? "retired" : "offered"}`);
+      if (p.retired) {
+        // A retired preset makes no new robot; its robots keep it: their letter and their worth.
+        assert.equal(prop(await mainAsp({ action: "createrobot", sessionid: sid, robotname: `Preset ${p.id}`, preset: p.id }), "err"), "-1", `retired preset ${p.id} refused`);
+        assert.equal(nickRankProblem({ preset: p.id }, p.letter), undefined);
+        assert.equal(worthOf({ preset: p.id }), p.money + 375);
+        continue;
+      }
       const r = await mainAsp({ action: "createrobot", sessionid: sid, robotname: `Preset ${p.id}`, preset: p.id });
       assert.equal(prop(r, "err"), "0", `preset ${p.id} created`);
       const t = await mainAsp({ action: "getrobot", sessionid: sid, robotid: prop(r, "robotid") });

@@ -14,22 +14,29 @@ import { char, lingoString, type LValue } from '../lingo';
 export interface Preset {
   id: string;
   letter: string;
-  /** The create box's button. */
-  button: string;
-  /** In full, for the robot's card. */
+  /**
+   * What the game calls it everywhere: the create box's button (in capitals), the robot
+   * list's "UNRANKED · MAX", the card's Preset line, the challenge, the stats page.
+   */
   name: string;
-  /** Short, for the lobby's list and the robot list. */
-  tag: string;
+  /** Its starting credits, in words: beside its button, and under the name panel's question. */
+  credits: string;
+  /** No longer offered for a new robot; its robots keep it (server/presets.mjs). */
+  retired?: boolean;
 }
 
 export const PRESETS: Preset[] = [
-  { id: '250', letter: 'a', button: '250 CREDITS', name: '250 credits', tag: '250' },
-  { id: '500', letter: 'b', button: '500 CREDITS', name: '500 credits', tag: '500' },
-  { id: '1k', letter: 'c', button: '1K CREDITS', name: '1,000 credits', tag: '1K' },
-  { id: '2.5k', letter: 'd', button: '2.5K CREDITS', name: '2,500 credits', tag: '2.5K' },
-  { id: '5k', letter: 'e', button: '5K CREDITS', name: '5,000 credits', tag: '5K' },
-  { id: '10k', letter: 'f', button: '10K CREDITS', name: '10,000 credits', tag: '10K' },
+  { id: '250', letter: 'a', name: '250', credits: '250 credits', retired: true },
+  { id: '500', letter: 'b', name: 'Light', credits: '500 credits' },
+  { id: '1k', letter: 'c', name: '1K', credits: '1,000 credits', retired: true },
+  { id: '2.5k', letter: 'd', name: '2.5K', credits: '2,500 credits', retired: true },
+  { id: '5k', letter: 'e', name: '5K', credits: '5,000 credits', retired: true },
+  { id: '10k', letter: 'f', name: 'Max', credits: '10,000 credits' },
+  { id: '1.5k', letter: 'g', name: 'Medium', credits: '1,500 credits' },
 ];
+
+/** The presets a new robot can start with, cheapest first. */
+export const OFFERED_PRESETS = ['500', '1.5k', '10k'].map((id) => PRESETS.find((p) => p.id === id && !p.retired)!);
 
 export const presetById = (id: LValue): Preset | undefined => {
   const s = lingoString(id ?? '').toLowerCase();
@@ -47,8 +54,8 @@ export const presetOfNick = (nick: LValue): Preset | undefined => presetByLetter
 /** Your own robot's preset (gUserData #preset, from getrobot), or undefined when it's ranked. */
 export const myPreset = (): Preset | undefined => presetById(dot(G.gUserData, 'preset'));
 
-/** The robot list's label: "UNRANKED · 10K". */
-export const unrankedLabel = (p: Preset) => `UNRANKED · ${p.tag}`;
+/** The robot list's label: "UNRANKED · MAX". */
+export const unrankedLabel = (p: Preset) => `UNRANKED · ${p.name.toUpperCase()}`;
 
 /** The lobby list's ranking column for an unranked robot, a circled cross (its card names the preset). */
 export const UNRANKED_MARK = DRAWN_MARK;

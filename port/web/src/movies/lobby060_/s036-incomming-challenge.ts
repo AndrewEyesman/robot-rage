@@ -68,8 +68,8 @@ export class IncommingChallenge extends Behavior {
       // An unranked robot on either side (movies/presets.ts): the challenger's preset is in its nick.
       const theirs = presetOfNick(dot(first, 'ircrobotname'));
       const mine = myPreset();
-      if (theirs && mine && theirs.id === mine.id) sx = `Unranked robot: ${theirs.name}, as yours. Wins and losses are recorded.`;
-      else if (theirs) sx = `Unranked robot: ${theirs.name}. You will only fight for glory.`;
+      if (theirs && mine && theirs.id === mine.id) sx = `Unranked ${theirs.name} robot, like yours. Wins and losses are recorded.`;
+      else if (theirs) sx = `Unranked ${theirs.name} robot. You will only fight for glory.`;
       else if (mine) sx = 'Your robot is unranked. You will only fight for glory.';
       else if (voidp(rank)) sx = EMPTY;
       else if (eq(rank, dot(G.gUserData, 'rank'))) sx = 'You are in the same ranking class. You will fight for points and credits.';
