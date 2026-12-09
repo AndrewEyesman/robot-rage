@@ -193,6 +193,10 @@ function place(m: unknown, x: number, y: number, ink = 0) {
   s.puppet = true;
   s.member = m as never;
   s.ink = ink;
+  // A channel keeps the tint a button gave its label (ButtonDown sets sprite(sp + 1).color),
+  // which would recolour whatever text the next step puts there.
+  s.foreColor = new DColor(0, 0, 0);
+  s.backColor = new DColor(255, 255, 255);
   s.blend = 100;
   s.locZ = 500 + n;
   s.scriptInstanceList = [];

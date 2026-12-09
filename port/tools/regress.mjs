@@ -423,6 +423,12 @@ const CHECKS = [
       ['shot', 'login-create-kind'],
       ['click', 362, 177],
       ['expect', 'UNRANKED shows the six presets', `['250 CREDITS', '500 CREDITS', '1K CREDITS', '2.5K CREDITS', '5K CREDITS', '10K CREDITS'].every((t) => p.sprites.some((s) => s.visible && s.member?.text === t))`, 2000],
+      // BACK, then the notes again: their channels held the preset buttons' labels, whose
+      // yellow tint stayed on the channel and recoloured the UNRANKED note.
+      ['click', 242, 273],
+      ['expect', 'BACK shows both notes untinted', `(() => { const n = p.sprites.filter((s) => s.visible && (s.member?.text ?? '').startsWith('Start with')); return n.length === 2 && n.every((s) => s.foreColor.isBlack && s.backColor.isWhite); })()`, 2000],
+      ['click', 362, 177],
+      ['expect', 'and UNRANKED again', `p.sprites.some((s) => s.visible && s.member?.text === '10K CREDITS')`, 2000],
       ['click', 362, 239],
       ['expect', 'a preset opens the name panel, saying which robot it will be', `p.sprite(24).locV >= 0 && p.sprites.some((s) => s.visible && (s.member?.text ?? '').startsWith('Unranked robot') && s.member.text.endsWith('10,000 credits'))`, 2000],
       ['type', 'sandy'],
