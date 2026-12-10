@@ -28,7 +28,7 @@ export class ChatBut extends Behavior {
     label.ink = INK.backgroundTransparent;
     this.setMember(eq(G.gCHat, 0) ? 'D' : '');
     label.locH = button.bounds.left + 11;
-    label.locV = button.locV - 6;
+    label.locV = button.bounds.top + 5; // as SURRENDER sits on its button
     this.pState = sym('idle');
   }
 
