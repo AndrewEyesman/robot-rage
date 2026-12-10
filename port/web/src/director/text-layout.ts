@@ -127,6 +127,8 @@ export interface ParagraphFormat {
   spaceBefore: number;
   spaceAfter: number;
   tabs: TabStop[];
+  /** `line[n].fixedLineSpace` set on this paragraph's lines (else the member's). */
+  fixedLineSpace?: number;
 }
 
 export interface LayoutOptions {
@@ -234,9 +236,10 @@ export function layout(st: StyledText, o: LayoutOptions): Line[] {
       descent = Math.max(descent, m.descent);
     }
     const natural = ascent + descent + (o.field ? 1 : 0);
-    const height = o.fixedLineSpace > 0 ? o.fixedLineSpace : natural;
+    const fixed = para?.fixedLineSpace ?? o.fixedLineSpace;
+    const height = fixed > 0 ? fixed : natural;
     // A fixed line space puts the extra space above the text.
-    const lineAscent = o.fixedLineSpace > 0 ? height - descent - (o.field ? 1 : 0) : ascent;
+    const lineAscent = fixed > 0 ? height - descent - (o.field ? 1 : 0) : ascent;
     if (first && para) top += para.spaceBefore;
     const w = piecesWidth(ps);
     const x = o.alignment === 'center' ? Math.floor((o.width - w) / 2) : o.alignment === 'right' ? Math.round(o.width - w) : 0;

@@ -54,3 +54,19 @@ export function setLinesFontSize(m: TextualMember, first: number, last: number, 
   m.styled.restyle(r[0], r[1], (run) => ({ ...run, style: { ...run.style, size } }));
   m.touch();
 }
+
+/** member.line[first..last].fixedLineSpace = space: those lines' paragraphs get their own line height. */
+export function setLinesFixedLineSpace(m: TextualMember, first: number, last: number, space: number) {
+  const r = lineRange(m.text, first, last);
+  if (!r) return;
+  const [from, to] = r;
+  const base = { start: 0, spaceBefore: 0, spaceAfter: 0, tabs: [] as TextualMember['paragraphs'][number]['tabs'] };
+  const formatAt = (pos: number) => [...m.paragraphs].reverse().find((p) => p.start <= pos) ?? base;
+  const next = to < m.text.length ? to + 1 : -1;
+  const rest = next >= 0 ? { ...formatAt(next), start: next } : undefined;
+  const kept = m.paragraphs.filter((p) => p.start < from || (next >= 0 && p.start > next));
+  const own = { ...formatAt(from), start: from, fixedLineSpace: space };
+  m.paragraphs = [...kept, own, ...(rest ? [rest] : [])].sort((a, b) => a.start - b.start);
+  m.touch();
+}
+

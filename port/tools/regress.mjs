@@ -1770,7 +1770,9 @@ async function match(kind) {
     const twice = (who) => `${who}|(() => { ${own}; b.damageStatus.prop('energy', 0.01); b.spendEnergy(1e6); b.spendEnergy(1); return b.sp; })()|3000`;
     const report = (who) => `${who}|'state=' + String(__player.frameScript?.state) + ' result=' + String(__player.globals.gMatchResult) + ' batt=' + __player.globals.gBatt|100`;
     const lose = `client|(() => { ${own}; b.MakeLoser(); return b.sp; })()|8000`;
-    const again = [`host|__player.sendSprite(0, 'sendRev', 'PLAY AGAIN?')|1500`, `client|__player.sendSprite(0, 'sendRev', 'OK')|14000`];
+    // The rematch request is a 100 pt chat line: it gets a line 100 high, below the score line, not over it (docs/port-issues.md #102).
+    const chatLines = `host|(async () => { const { member } = await import('/src/director/index.ts'); return 'chat=' + member('chat overlay').lines().map((l) => l.top + '+' + l.height).join(','); })()|100`;
+    const again = [`host|__player.sendSprite(0, 'sendRev', 'PLAY AGAIN?')|1500`, chatLines, `client|__player.sendSprite(0, 'sendRev', 'OK')|14000`];
     const steps = [
       flat('client'), report('host'), report('client'), twice('client'), report('host'), report('client'), lose, ...again,
       report('host'), report('client'), flat('host'), report('host'), report('client'), twice('client'), report('host'), report('client'),
@@ -1783,9 +1785,10 @@ async function match(kind) {
       [started(startStates(r.out)), 'match started'],
       [both(1, 'nada'), `one battery flat: the round goes on (${val(1)} | ${val(2)})`],
       [both(4, 'nada'), `the flat robot counted again: still no draw (${val(4)} | ${val(5)})`],
-      [both(9, 'nada'), `rematch: a fresh round (${val(9)} | ${val(10)})`],
-      [both(12, 'nada'), `rematch, the host's battery flat: the round goes on (${val(12)} | ${val(13)})`],
-      [both(15, 'tie'), `then the client's, counted twice in one frame: a draw on both sides (${val(15)} | ${val(16)})`],
+      [val(8) === 'chat=0+50,50+50,100+100', `the rematch request's big chat line is 100 high, under the score line (${val(8)})`],
+      [both(10, 'nada'), `rematch: a fresh round (${val(10)} | ${val(11)})`],
+      [both(13, 'nada'), `rematch, the host's battery flat: the round goes on (${val(13)} | ${val(14)})`],
+      [both(16, 'tie'), `then the client's, counted twice in one frame: a draw on both sides (${val(16)} | ${val(17)})`],
     ];
     return { ok: checks.every((c) => c[0]), out: checks.map(([good, what]) => `  ${good ? 'ok  ' : 'FAIL'} ${what}`).join('\n') };
   }

@@ -9,7 +9,7 @@ import { Behavior, G, member, pass, sendSprite, sprite, the } from '../../direct
 import { LPoint, RETURN, TAB, chars, line, point, sym, type LSymbol, type LValue } from '../../lingo';
 import { playsound } from '../robotwars/s030-soundscript';
 import { theOVerlay } from './s006-arena-3d';
-import { n, setLinesFontSize, world } from './util';
+import { n, setLinesFixedLineSpace, setLinesFontSize, world } from './util';
 
 // global world, gUserData, gWonGames, gLostGames
 
@@ -78,11 +78,14 @@ export class ChatBehavior extends Behavior {
     playsound('chatsnd', 255);
     const overlayText = member('chat overlay');
     setLinesFontSize(overlayText, 1, 3, 50);
-    // line[1..3].fixedLineSpace = 50: line spacing is per member in the runtime; the
-    // lines keep their font's spacing.
+    // line[1..3].fixedLineSpace = 50: the member's own fixedLineSpace is 50 already.
     overlayText.text = line(overlayText.text, 2, 3) + RETURN + TAB + text;
     if (n(bo)) {
       setLinesFontSize(overlayText, 3, 3, 100);
+      // A fix: the original keeps this line 50 high, as the others, so its 100 point
+      // text ran up over the line above ("Play Again?" over the score). The member's
+      // box is 200 high, room for 50 + 50 + 100.
+      setLinesFixedLineSpace(overlayText, 3, 3, 100);
     }
     if (world().texture('Chat') !== undefined) {
       world().deleteTexture('Chat');
