@@ -23,10 +23,6 @@ export class Store {
     this.db = { nextId: 1000, members: {}, robots: {}, sessions: {}, matches: {}, bans: [] };
     if (existsSync(path)) this.db = { ...this.db, ...JSON.parse(readFileSync(path, "utf8")) };
     this.saveTimer = null;
-    // A restart may remove a bot or rotate its credential: no bot session outlives it.
-    for (const member of Object.values(this.db.members)) {
-      if (member.bot === true) this.endSessionsOf(member.name);
-    }
   }
 
   save() {

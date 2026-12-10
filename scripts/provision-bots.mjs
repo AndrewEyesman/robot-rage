@@ -13,7 +13,7 @@
 // and only bots.json goes to the game server's operator.
 //
 // Existing files are kept unless --force (which replaces both, revoking every old token).
-// RageBot keeps its login, name and address, so its robot and history carry over.
+// The bots' logins, names and addresses stay the same, so their robots carry over.
 
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -62,13 +62,14 @@ for (const path of [configPath, tokensPath]) {
 }
 
 // Each file is written beside its target and renamed over it, so --force replaces the
-// read-only files whole and a failure leaves the old ones.
+// read-only files whole and a failure leaves the old ones. The tokens are readable by their
+// owner only; bots.json holds only digests (the game server's container reads it).
 const temps = [];
 try {
-  for (const [path, text] of [[configPath, JSON.stringify(config, null, 2) + "\n"], [tokensPath, bots.map((b) => b.token).join("\n") + "\n"]]) {
+  for (const [path, text, mode] of [[configPath, JSON.stringify(config, null, 2) + "\n", 0o444], [tokensPath, bots.map((b) => b.token).join("\n") + "\n", 0o400]]) {
     const temp = `${path}.${randomBytes(6).toString("hex")}.tmp`;
     temps.push(temp);
-    writeFileSync(temp, text, { flag: "wx", mode: 0o444 });
+    writeFileSync(temp, text, { flag: "wx", mode });
   }
   renameSync(temps[0], configPath);
   renameSync(temps[1], tokensPath);

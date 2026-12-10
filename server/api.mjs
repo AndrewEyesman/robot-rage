@@ -30,13 +30,9 @@
 // chat, for a moderator (moderation.mjs); never decided on automatically.
 //
 // Bots (bots/identities.mjs, `bot`; docs/bots.md): server-defined robots played by an
-// external worker with a bot session, which may use only BOT_ACTIONS. Their matches are
-// ranked for half: a player's score moves by half the base step (no upset bonus) and the
-// prize is half (results.mjs); a bot's own score never changes (its tier's,
-// bots/tiers.mjs), only its win/lose/draw count. A bot match is ranked only when both
-// robots' scores fall in one ranking band (lobby060_ getRankClass); across bands the arena
-// plays it unranked, and so does the server (results.mjs start). A match with an unranked
-// robot (presets.mjs) is a friendly, bot or not.
+// external worker with a bot session, which may use only BOT_ACTIONS. Bots are for
+// practice: every match with one is a friendly (results.mjs), with no score, stats or
+// prize; a bot's score is its tier's (bots/tiers.mjs), and bots aren't on the highscore.
 
 import { createHash } from "node:crypto";
 import { toLingo, raw, parseLingo, LingoPropList } from "./lingo.mjs";
@@ -57,7 +53,6 @@ const KNOWN_ADDRESS_MS = 30 * 24 * 60 * 60_000; // how long a login's address st
 const DEFAULT_SCORE = 0;
 const HISCORE_SIZE = 50;
 const SCORE_STEP = 10;
-const BOT_SCORE_STEP = SCORE_STEP / 2;
 const REPORT_KEEP_MS = 90 * 24 * 60 * 60_000; // abuse reports are dropped after this
 const REPORTS_MAX = 500; // and only the latest are kept
 const REPORT_CHAT_MAX = 4000; // the end of the match's chat kept with a report
@@ -97,8 +92,7 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
     walkoverMs: limits.walkoverMs,
     rankedPerPairPerDay: limits.rankedPerPairPerDay,
     isBot,
-    onRound(winner, own, opponent, match) {
-      if (match?.bot) return recordBotRound(winner, own, opponent);
+    onRound(winner, own, opponent) {
       if (winner === own.robotid) recordWin(own, opponent);
       else if (winner === opponent.robotid) recordWin(opponent, own);
       else {
@@ -189,7 +183,7 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
         return TOO_MANY;
       }
       const found = name && store.findMember(name);
-      if (!found || found.bot === true || isBotLogin(name) || !store.checkPassword(found, p.password || "")) {
+      if (!found || found.bot === true || !store.checkPassword(found, p.password || "")) {
         if (name) loginByAccount.fail(name);
         loginByAddress.fail(address);
         return { err: -1 };
@@ -289,18 +283,14 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
         propertyList: raw(robot.propertyList || "[]"),
         GameStats: raw(gameStatsOf(robot)),
         map: robot.map ?? "",
-        // A bot's card (the port's lobby, gameFixes.aiLabel): "Type: AI BOT".
+        // A bot's card (the port's lobby): "Type: AI BOT".
         ...(isBot(robot.robotid) ? { aibot: 1 } : {}),
       };
     },
 
-    // The bots' robot names, for the port's lobby list's "[AI]" labels (once per page); not
-    // a name a player's robot shares (data from before the checks), which the port can't tell apart.
+    // The configured bots' robot names, for the port's lobby: "[AI]" labels, challenge texts.
     getbots() {
-      const robots = store.allRobots();
-      const key = (r) => String(r.robotname).trim().toLowerCase();
-      const players = new Set(robots.filter((r) => !isBot(r.robotid)).map(key));
-      return { err: 0, names: robots.filter((r) => isBot(r.robotid) && !players.has(key(r))).map((r) => r.robotname) };
+      return { err: 0, names: bot.names?.() ?? [] };
     },
 
     // Plain text, not a property list: the client splits it on TAB.
@@ -485,8 +475,8 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
     // The top HISCORE_SIZE robots that have finished a match or have a score; the
     // garage's Highscore page scrolls through however many come.
     gethiscore() {
-      // Unranked robots (presets.mjs) are never on it.
-      const played = (r) => !isUnranked(r) && ((r.score ?? DEFAULT_SCORE) > 0 || Object.values(r.stats ?? {}).some((n) => n > 0));
+      // Unranked robots (presets.mjs) and bots are never on it.
+      const played = (r) => !isUnranked(r) && !isBot(r.robotid) && ((r.score ?? DEFAULT_SCORE) > 0 || Object.values(r.stats ?? {}).some((n) => n > 0));
       const hiscore = store
         .allRobots()
         .filter(played)
@@ -600,20 +590,6 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
     statsOf(loser).lose++;
     winner.score = winnerScore + SCORE_STEP + upset;
     loser.score = Math.max(0, loserScore - SCORE_STEP - upset);
-  }
-
-  /** A round of a bot match: half the step for the player, nothing for the bot's score. */
-  function recordBotRound(winner, a, b) {
-    if (!winner) {
-      statsOf(a).draw++;
-      statsOf(b).draw++;
-      return;
-    }
-    const [w, l] = winner === a.robotid ? [a, b] : [b, a];
-    statsOf(w).Win++;
-    statsOf(l).lose++;
-    if (!isBot(w.robotid)) w.score = (w.score ?? DEFAULT_SCORE) + BOT_SCORE_STEP;
-    if (!isBot(l.robotid)) l.score = Math.max(0, (l.score ?? DEFAULT_SCORE) - BOT_SCORE_STEP);
   }
 
   function gameStatsOf(robot) {
@@ -744,6 +720,7 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
 }
 
 const ADMIN = new Set(["admingrant", "adminkick", "adminban", "adminunban", "adminbans", "adminrecord", "adminreports"]);
-// What a bot session may do: look at robots, start matches it hosts, report rounds, log out.
+// What a bot session may do: look at robots, start matches it hosts, report rounds (answered
+// and ignored: results.mjs), log out.
 const BOT_ACTIONS = new Set(["getrobotall", "getbots", "setrwgames", "setrobotscore", "logoutmember"]);
 const TOO_MANY = Object.freeze({ status: 429, body: "Too many requests; try again later.\n" });

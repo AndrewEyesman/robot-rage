@@ -10,7 +10,7 @@ import { Behavior, G, dot, go, member, netDone, netError, netTextResult, postNet
 import { EMPTY, LList, LPropList, TAB, item, itemCount, lingoString, propList, setItemDelimiter, sym, value, voidp, type LSymbol, type LValue } from '../../lingo';
 import { JumpMovie, text2image } from '../robotwars/s007-jump-movie';
 import { ReplaceWord, connectP2P, getRankClass } from './s004-lobby-moviescript';
-import { gameFixes, withRobotDefaults } from '../fixes';
+import { gameFixes, isBotReply, withRobotDefaults } from '../fixes';
 import { eq, setMU } from './util';
 
 // global gopponentdata, gLobbydata, gUrl, gUserData, gGameGlobals, gVersionList,
@@ -130,7 +130,7 @@ export class P2PConnectFramescript extends Behavior {
             const tList = value(netTextResult(this.netId)) as LPropList;
             // A never-saved opponent fights as the empty robot (movies/fixes.ts).
             if (gameFixes.emptyRobot) tList.setaProp(sym('propertyList'), withRobotDefaults(dot(tList, 'propertyList')));
-            getRankClass(dot(tList, 'score'), dot(tList, 'preset'));
+            getRankClass(dot(tList, 'score'), dot(tList, 'preset'), isBotReply(tList));
             G.gOpponentProplist = dot(tList, 'propertyList');
             od().setaProp(sym('propertyList'), dot(tList, 'propertyList'));
             od().setaProp(sym('score'), dot(tList, 'score'));

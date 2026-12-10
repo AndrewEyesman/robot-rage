@@ -253,10 +253,16 @@ export function ReplaceWord(txt: LValue, src?: LValue, dst?: LValue): string {
 /**
  * Whether a match with this robot plays for points and credits (#rankgame), and the
  * card's sentence saying so. `tPreset`: the other robot's #preset; an unranked robot on
- * either side (movies/presets.ts) never plays a ranked match.
+ * either side (movies/presets.ts) never plays a ranked match. `tBot`: the other robot is
+ * a bot (movies/fixes.ts isBotReply), which is only for practice (server/results.mjs).
  */
-export function getRankClass(tScore: LValue, tPreset?: LValue): string {
+export function getRankClass(tScore: LValue, tPreset?: LValue, tBot = false): string {
   const gl = G.gLobbydata as LPropList;
+  if (tBot) {
+    gl.setaProp(sym('presetgame'), 0);
+    gl.setaProp(sym('rankgame'), 0);
+    return 'This robot is a bot. You will only fight for glory.';
+  }
   // Whatever ?quirks says: the server decides the same (results.mjs).
   const theirs = presetById(tPreset);
   const mine = myPreset();

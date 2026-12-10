@@ -4,22 +4,16 @@
 // exchanges a token for a bot session (POST /api/bot/session, `exchange`) and then plays
 // as a player does; a bot's login, robot name (its lobby nick, its relay user) and relay
 // address are reserved for that session (`refused`). Bot accounts no longer configured
-// keep their robots, names and scoring rules but get no session. An entry that clashes
-// with the store (a player's login or robot name, from before they were reserved:
-// names.mjs) is skipped with a warning, so no player can stop the server; mistakes in the
-// file itself still do.
+// keep their robots and names, still bots, but get no session.
 import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { seedBot } from "./account.mjs";
 import { PREMIUM, tierBot, TIER_COUNT } from "./tiers.mjs";
-import { Window } from "../limits.mjs";
 import { memberProblem, robotNameProblem } from "../robotdata.mjs";
 
-const MINUTE = 60_000;
 // Required strings, each unique among the entries; then the optional fields.
 const UNIQUE = ["login", "robotName", "address", "tokenSha256"];
-const FIELDS = new Set([...UNIQUE, "tier", "room", "premium"]);
-export const ROOM_PATTERN = /^#[^\s,\x00]{1,49}$/;
+const FIELDS = new Set([...UNIQUE, "tier", "premium"]);
 export const isBotLogin = (name) => String(name).toLowerCase().endsWith("@bot.robotrage");
 
 export function readBotConfig(path) {
@@ -33,9 +27,6 @@ export function readBotConfig(path) {
   }
 }
 
-// A skipped entry's relay address: reserved for nobody (players' addresses are never 10.0.x.x).
-const SKIPPED = Object.freeze({});
-
 function validate(entries) {
   if (!Array.isArray(entries)) throw new Error("BOT_CONFIG_FILE must contain an array");
   const seen = new Map(UNIQUE.map((key) => [key, new Set()]));
@@ -48,60 +39,49 @@ function validate(entries) {
       if (seen.get(key).has(value)) invalid(`duplicate ${key}`);
       seen.get(key).add(value);
     }
-    const { login, robotName, address, tokenSha256, tier, room, premium } = entry;
+    const { login, robotName, address, tokenSha256, tier, premium } = entry;
     if (memberProblem(login, "bot") || !/^[^\s@]+@bot\.robotrage$/i.test(login)) invalid("invalid bot login");
     if (robotNameProblem(robotName) || /[^\x20-\xff]|_/.test(robotName)) invalid("robotName must round-trip through the lobby");
     const octet = /^10\.0\.(0|[1-9]\d{0,2})\.0$/.exec(address);
     if (!octet || Number(octet[1]) > 255) invalid("invalid relay address");
     if (!/^[\da-f]{64}$/i.test(tokenSha256)) invalid("invalid tokenSha256");
     if (tier !== undefined && !(Number.isInteger(tier) && tier >= 0 && tier < TIER_COUNT)) invalid(`tier must be a whole number from 0 to ${TIER_COUNT - 1}`);
-    if (room !== undefined && (typeof room !== "string" || !ROOM_PATTERN.test(room))) invalid("room must be an IRC channel name");
     if (premium !== undefined && typeof premium !== "boolean") invalid("premium must be true or false");
     if (premium && !PREMIUM[tier ?? 0]) invalid(`no premium bot in tier ${tier ?? 0} (only ${Object.keys(PREMIUM).join(", ")})`);
   }
 }
 
 export class BotIdentities {
-  constructor(store, entries = [], { log = () => {} } = {}) {
+  constructor(store, entries = []) {
     validate(entries);
     this.store = store;
-    this.skipped = [];
     this.credentials = [];
     this.byName = new Map();
     this.byAddress = new Map();
-    this.robotIds = new Set();
-    this.attempts = new Window(30, MINUTE);
-    this.nextSweep = 0;
+    // A restart may remove a bot or rotate its credential: no bot session outlives it.
+    for (const member of Object.values(store.db.members)) {
+      if (member.bot === true) store.endSessionsOf(member.name);
+    }
     // A tier's bots in config order: variant 0, 1, ... (tiers.mjs); its premium bots apart.
     const perTier = new Map();
-    for (const [i, { login, robotName, address, tokenSha256, tier = 0, room, premium = false }] of entries.entries()) {
+    for (const { login, robotName, address, tokenSha256, tier = 0, premium = false } of entries) {
       const key = `${tier}${premium ? "p" : ""}`;
       const variant = perTier.get(key) ?? 0;
       perTier.set(key, variant + 1);
-      const { member, robot, problem } = seedBot(store, { login, robotname: robotName, tier, variant, premium });
-      if (problem) {
-        // No session, no reserved name; the player's account and robot stay as they are.
-        this.skipped.push({ login, robotName, problem });
-        this.byAddress.set(address, SKIPPED);
-        log(`bots: BOT_CONFIG_FILE entry ${i + 1} (${login}, ${robotName}) skipped: ${problem}`);
-        continue;
-      }
-      const identity = { member, robot, address, room, tier, premium, level: tierBot(tier, variant, premium).level };
+      const { member, robot } = seedBot(store, { login, robotname: robotName, tier, variant, premium });
+      const identity = { member, robot, address, tier, premium, level: tierBot(tier, variant, premium).level };
       this.credentials.push({ identity, digest: Buffer.from(tokenSha256, "hex") });
       this.byAddress.set(address, identity);
       this.byName.set(robotName.toLowerCase(), identity);
     }
-    const managedMembers = new Set(Object.values(store.db.members).filter((m) => m.bot === true).map((m) => m.id));
-    const nameOf = (robot) => String(robot.robotname).trim().toLowerCase();
-    const playerNames = new Set(store.allRobots().filter((r) => !managedMembers.has(r.memberId)).map(nameOf));
+    // Every bot account's robot, retired ones too: still a bot, its name still reserved.
+    const botMembers = new Set(Object.values(store.db.members).filter((m) => m.bot === true).map((m) => m.id));
+    this.robotIds = new Set();
     for (const robot of store.allRobots()) {
-      if (managedMembers.has(robot.memberId)) {
-        this.robotIds.add(robot.robotid);
-        // Keep a retired bot's name and scoring rules, without enabling a worker; never a
-        // name a player's robot also has.
-        const name = nameOf(robot);
-        if (!this.byName.has(name) && !playerNames.has(name)) this.byName.set(name, { robot });
-      }
+      if (!botMembers.has(robot.memberId)) continue;
+      this.robotIds.add(robot.robotid);
+      const name = String(robot.robotname).trim().toLowerCase();
+      if (!this.byName.has(name)) this.byName.set(name, { robot });
     }
   }
 
@@ -118,14 +98,12 @@ export class BotIdentities {
     return this.byName.has(String(name).trim().toLowerCase());
   }
 
-  // Valid tokens skip the per-address window, so one worker host can run many bots; any
-  // other attempt counts against it.
+  /** The configured bots' robot names (getbots). */
+  names() {
+    return this.credentials.map(({ identity }) => identity.robot.robotname);
+  }
+
   exchange(authorization, address) {
-    const now = Date.now();
-    if (now >= this.nextSweep) {
-      this.attempts.sweep(now);
-      this.nextSweep = now + MINUTE;
-    }
     const token = /^Bearer ([0-9a-f]{64})$/.exec(authorization ?? "")?.[1];
     let match;
     if (token) {
@@ -134,16 +112,13 @@ export class BotIdentities {
         if (timingSafeEqual(digest, candidate.digest)) match = candidate.identity;
       }
     }
-    if (!match && !this.attempts.hit(address, now)) return { status: 429 };
     if (this.store.banFor({ address })) return { status: 403 };
     if (!match) return { status: 401 };
-    const { member, robot, level, tier, room } = match;
+    const { member, robot, level, tier } = match;
     if (this.store.banFor({ account: member.name })) return { status: 403 };
     const { robotid, robotname, score, propertyList } = robot;
     const sid = this.store.createSession(member);
-    const body = { sid, expires: this.store.sessionDeadline(sid), address: match.address, level, tier, robot: { robotid, robotname, score, propertyList } };
-    if (room) body.room = room;
-    return { status: 200, body };
+    return { status: 200, body: { sid, expires: this.store.sessionDeadline(sid), address: match.address, level, tier, robot: { robotid, robotname, score, propertyList } } };
   }
 
   // A listener or a lobby nick may claim a configured address only as its assigned robot.

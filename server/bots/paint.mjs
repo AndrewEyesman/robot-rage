@@ -1,12 +1,12 @@
 // The bots' paint jobs: one design per bot name, drawn procedurally into the garage's paint
 // maps (the chassis 199 x 244 and the tower 141 x 192 pixels, 8-bit, the Paintshop's palette)
-// and encoded as the client's image2text does, so getrobotmap serves them like a player's.
+// and encoded as the client's image2text does, so getrobotall serves them like a player's.
 
 const SIZES = [[199, 244], [141, 192]];
 // The Paintshop's "map palette", indices 0-213 (a run's colour byte is index + 42, at most 255).
 const PALETTE_HEX =
   "ffffffffff00d65bbad65b9ed65b7ecb32b0cb3273cb3256c0a2c1b77a9bac5173ac5191a32887a3286b844768791e5e5a3c5b511435e8adea8247844f1451761e79a951ac8c708dc532cbd15bd69e28a3dc83e0260a28a932cbb25bd67f28a3caadea8385e0a083e05b7ed65b5ed6755bd64b32cb3236cb3256cba2a3c12f32be7a7bb7977ab72b2fb08b51ac5153ac6d51ac5173ac6228a34228a3284ba32527942124883a1e79581e791b1d6c17195e3c3d5b1415513114511011430d0e36d5f4f3adeae8adceeaadeaca83e0be83c5e083e0dc83a6e05bd6b25bd6d15b9ed632b0cb32cba9a2c1c07a9bb751ac8b5191ac28a37f2887a328a39e286ba3708d8c4768844784821e79581e40791e79761e5e793c5b5a14355114514f0a2826d6f4d583e0a085e083a6e0837ed65b5bd69556cb3232cb4b36cb32a3c1a232be2f7bb77a2fb02b51ac6d53ac5128a3424ba3282ba32828a362279425708d7024882147846440791e1e793a20791e1d6c1b1551141143100e360d0a280a071b06f4f3d5eacaadeae8ade0cf82e0be83c5e083d6d15bbad65b9ed65bcb883273cb32b0cb32cbc532cba93293cb32c1c0a29bb77ab7b57a91ac51aca951a37f28a39e2868844784824784644779581e79761e5e791e5b5a3c514f1435511428260af4d5d5eaadade0e0e0e0a083e08383d65b5bd6955bcb3232cb4b32c1a2a2b77a7ab02b2bac6d51a34228a32828a362289425258d70708b8b8b882121844747791e1e793a1e6c1b1b6666665e17175b3c3c511414513114431010360d0d3434341b0606eeeeeee2e2e2ccccccb7b7b7b2b2b29a9a9a6e6e6e606060333333000000000000000000000000000000000000000000000000000000000000000000000000";
-export const PALETTE = Array.from({ length: PALETTE_HEX.length / 6 }, (_, i) => [0, 2, 4].map((k) => parseInt(PALETTE_HEX.substr(i * 6 + k, 2), 16)));
+const PALETTE = Array.from({ length: PALETTE_HEX.length / 6 }, (_, i) => [0, 2, 4].map((k) => parseInt(PALETTE_HEX.substr(i * 6 + k, 2), 16)));
 
 const nearestCache = new Map();
 function nearest([r, g, b]) {
@@ -38,8 +38,6 @@ function noise(x, y, scale, seed) {
   return top + (bottom - top) * s(v);
 }
 const mod = (a, n) => ((a % n) + n) % n;
-const mix = (a, b, t) => a.map((c, i) => Math.round(c + (b[i] - c) * t));
-const shade = (c, t) => c.map((v) => Math.max(0, Math.min(255, Math.round(v * t))));
 
 // Each design: (x, y, w, h) -> [r, g, b]. The texture is the robot's parts laid out flat.
 // Simple on purpose, like a player's hand paint job: a base colour and one or two bold shapes.
@@ -118,8 +116,8 @@ function encode(pixels) {
 }
 
 /** The maps' pixels (palette indices, row by row) of a bot's robot, chassis then tower. */
-export function paintPixels(robotName) {
-  const design = DESIGNS[robotName] ?? fallback(robotName);
+function paintPixels(robotName) {
+  const design = Object.hasOwn(DESIGNS, robotName) ? DESIGNS[robotName] : fallback(robotName);
   return SIZES.map(([w, h]) => {
     const pixels = new Uint8Array(w * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) pixels[y * w + x] = nearest(design(x, y, w, h));
@@ -127,9 +125,7 @@ export function paintPixels(robotName) {
   });
 }
 
-/** The paint map text getrobotmap serves: the chassis's map, a TAB, the tower's. */
+/** A bot robot's paint map text: the chassis's map, a TAB, the tower's. */
 export function botPaintMap(robotName) {
   return paintPixels(robotName).map(encode).join("\t");
 }
-
-export { SIZES as PAINT_SIZES };

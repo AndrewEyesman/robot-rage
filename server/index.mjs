@@ -54,7 +54,7 @@ const GAME_FILES = new Set(["badlanguage.txt"]);
 
 const log = createLog();
 const store = new Store(join(DATA_DIR, "db.json"), { botSessionMs: Number(process.env.BOT_SESSION_MS) || undefined });
-const bots = new BotIdentities(store, readBotConfig(process.env.BOT_CONFIG_FILE), { log });
+const bots = new BotIdentities(store, readBotConfig(process.env.BOT_CONFIG_FILE));
 const handleMainAsp = createApi(store, log, {
   adminToken: process.env.ADMIN_TOKEN || "",
   kick: (who) => irc.kick(who) + relay.kick(who),
@@ -278,22 +278,24 @@ server.on("upgrade", (req, socket, head) => {
   const params = Object.fromEntries(url.searchParams);
   const address = clientAddress(req, LIMITS.trustProxy, log);
   const reject = (status, text) => socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\n\r\n`);
-  // A bot worker sends its bot session in the Authorization header, never in the URL (logs);
-  // its sockets skip the per-address caps (many bots share one host).
-  let botSocket = false;
-  if (bots.enabled && req.headers.authorization !== undefined) {
-    const sid = /^Bearer ([0-9a-f]+)$/.exec(req.headers.authorization)?.[1];
-    const member = sid && store.memberForSession(sid);
+  // A bot worker sends its bot session in the Authorization header, never in the URL (logs).
+  // Its sockets meet the per-address caps per bot, not per address (many bots share one host).
+  let limitKey = address;
+  let bearer;
+  if (bots.enabled && /^Bearer /i.test(req.headers.authorization ?? "")) {
+    bearer = /^Bearer ([0-9a-f]+)$/.exec(req.headers.authorization)?.[1];
+    const member = bearer && store.memberForSession(bearer);
     if (!member || params.sid) return reject(401, "Unauthorized");
-    params.sid = sid;
-    botSocket = member.bot === true;
+    params.sid = bearer;
+    if (member.bot === true) limitKey = `bot ${member.name}`;
   } else if (params.sid && store.sessionDeadline(params.sid)) {
     return reject(401, "Use Authorization");
   }
-  // A lobby address must be one word to be checked against the bots' (bots/identities.mjs).
-  if (bots.enabled && url.pathname === "/ws/irc" && params.addr && !/^[\w.:-]+$/.test(params.addr)) return reject(400, "Invalid address");
+  // A lobby address is one word: it goes into every lobby message's prefix (irc.mjs) and is
+  // checked against the bots'.
+  if (url.pathname === "/ws/irc" && params.addr && !/^[\w.:-]+$/.test(params.addr)) return reject(400, "Invalid address");
   if (store.banFor({ address })) return reject(403, "Forbidden");
-  const refused = sockets.refuse(address, { exempt: botSocket });
+  const refused = sockets.refuse(limitKey);
   if (refused) {
     log(`ws: ${url.pathname} from ${address} refused (${refused[1]})`);
     return reject(...refused);
@@ -304,17 +306,13 @@ server.on("upgrade", (req, socket, head) => {
   const admission = { clientAddress: address, admit: handleMainAsp.robotRefused, authenticate: handleMainAsp.sessionOwnsRobot };
   wss.handleUpgrade(req, socket, head, (ws) => {
     // A bot session's sockets close when it ends (its fixed lifetime, store.mjs).
-    let deadlineTimer;
-    const bindDeadline = (sid) => {
-      const expires = store.sessionDeadline(sid);
-      if (!expires) return;
-      clearTimeout(deadlineTimer);
-      deadlineTimer = setTimeout(() => ws.close(1008, "Session expired"), Math.max(0, expires - Date.now()));
-      deadlineTimer.unref();
-    };
-    bindDeadline(params.sid);
-    ws.once("close", () => clearTimeout(deadlineTimer));
-    sockets.track(ws, address, { exempt: botSocket });
+    const expires = bearer && store.sessionDeadline(bearer);
+    if (expires) {
+      const deadline = setTimeout(() => ws.close(1008, "Session expired"), Math.max(0, expires - Date.now()));
+      deadline.unref();
+      ws.once("close", () => clearTimeout(deadline));
+    }
+    sockets.track(ws, limitKey);
     ws.on("error", (err) => log(`ws: ${url.pathname} error (${address}): ${err.message}`));
     // Why each socket closed, to tell the network's drops (1006, no closing handshake)
     // from the page's closes and the heartbeat's (SocketGuard).
@@ -334,13 +332,14 @@ server.on("upgrade", (req, socket, head) => {
           close: () => ws.close(),
           clientAddress: address,
           admit: (nick, pass) => {
+            // A bot session only in the Authorization header, and PASS the same one.
+            if (bearer ? pass !== bearer : pass && store.sessionDeadline(String(pass))) return "Use Authorization";
             const name = robotNameOfNick(nick);
             const rankChar = /^_r/i.test(nick ?? "") ? nick[2] : undefined;
             const refused = handleMainAsp.ircRefused(name, pass, { rankChar, address: params.addr || "0.0.0.0" });
             if (refused) return refused;
             // The game also strips a four-character address code from unprefixed nicks.
             if (!/^_r/i.test(nick) && bots.protectedName(robotNameOfNick("_R0" + nick))) return "Reserved bot nick";
-            bindDeadline(pass);
           },
         });
         // The emulator's Multiuser Xtra writes text-mode messages as UTF-8.

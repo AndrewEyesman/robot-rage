@@ -33,7 +33,7 @@ const MAX_ROOMS = 10; // rooms one connection may be in
 export function robotNameOfNick(nick) {
   // Lingo's starts() ignores case: the client reads "_r..." as a robot's nick too.
   if (!/^_r/i.test(nick ?? "")) return String(nick ?? "");
-  const decoded = nick.slice(3).replace(/_([0-9A-Fa-f]{2})/g, (_, h) => {
+  const decoded = nick.slice(3).replace(/_([0-9A-F]{2})/g, (_, h) => {
     const n = parseInt(h, 16);
     return String.fromCharCode(n < 32 || n === 95 ? 32 : n);
   });
@@ -167,8 +167,11 @@ export class IrcServer {
   nick(client, nick) {
     if (!nick) return;
     // A nick is one IRC word without the prefix's separators, which a reserved (bot) nick
-    // could hide behind; the game's nicks have none (robotwars formatInternalUserName).
-    if (/[\s!@]/.test(nick)) return this.drop(client, "Invalid nickname");
+    // could hide behind, and every "_" in its name starts an escape the game writes (two
+    // uppercase hex digits, robotwars formatInternalUserName): the game reads any two
+    // characters after one (FormatUserName), so another nick could show as a bot's.
+    const body = /^_r/i.test(nick) ? nick.slice(3) : nick;
+    if (/[\s!@]/.test(nick) || /_(?![0-9A-F]{2})/.test(body)) return this.drop(client, "Invalid nickname");
     const refused = client.admit(nick, client.pass);
     if (refused) return this.drop(client, refused);
     const other = this.findNick(nick);

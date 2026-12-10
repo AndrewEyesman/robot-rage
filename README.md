@@ -242,11 +242,10 @@ Optional AI opponents: fourteen bots, two for each of the lobby's six ranks and 
 one in the top two, defined by the game server (`server/bots/`: their accounts, robots,
 fixed scores, driver levels and paint jobs) and played by an external bot worker that
 connects like a player, with a token per bot exchanged for a bot session
-(`POST /api/bot/session`). The worker isn't part of this repository. Bot matches within a
-ranking band are ranked at half (score and prize), the bot's score never moves, matches
-across bands and with unranked robots count for nothing, and the lobby shows bots as
-`[AI] <name>`. `node scripts/provision-bots.mjs`, run by the bot's owner, makes the tokens
-(kept on the worker's host) and `bots.json` (token digests only, for the game server);
+(`POST /api/bot/session`). The worker isn't part of this repository. Bot matches are
+practice: friendlies with no score, credits or wins and losses. Bots aren't on the
+highscore, and the lobby shows them as `[AI] <name>`. `node scripts/provision-bots.mjs`,
+run by the bot's owner, makes the tokens (kept on the worker's host) and `bots.json` (token digests only, for the game server);
 start the game with `docker-compose.bot-server.yml` added. Without `BOT_CONFIG_FILE` only
 the fourteen bot names (no new robot may take them) and the `@bot.robotrage` logins are
 reserved; nothing else changes. See [docs/bots.md](docs/bots.md) for the bot client
