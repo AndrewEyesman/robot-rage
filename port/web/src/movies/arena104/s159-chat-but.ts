@@ -1,8 +1,7 @@
 // arena104 behavior 159 "chat but" (the CHAT button, sprite 213): raises the chat field
-// unless chat is off (gCHat) or the abuse dialog is up (gAbuse); the member's "D"
-// variant is the pressed look.
+// unless chat is off (gCHat) or the abuse dialog is up (gAbuse).
 
-import { Behavior, G, cursor, pass, sendSprite, sprite } from '../../director';
+import { Behavior, G, INK, cursor, member, pass, puppetSprite, rgbColor, sendSprite, sprite } from '../../director';
 import { sym, type LSymbol, type LValue } from '../../lingo';
 import { playsound } from '../robotwars/s030-soundscript';
 import { eq } from './util';
@@ -10,20 +9,32 @@ import { eq } from './util';
 // global gCHat, gAbuse
 
 const chatOn = () => eq(G.gCHat, 1) && eq(G.gAbuse, 0);
+const CHAT_LABEL_SPRITE = 216;
 
 export class ChatBut extends Behavior {
   sp: number = undefined as unknown as number;
-  pname: string = undefined as unknown as string;
   pState: LSymbol | undefined = undefined;
 
   beginSprite() {
     this.sp = this.spriteNum;
-    this.pname = sprite(this.sp).member.name;
     G.gAbuse = 0;
-    if (eq(G.gCHat, 0)) {
-      this.setMember('D');
-    }
+
+    // The score uses a bitmap with a baked-in CHAT label. Draw the cast's text label
+    // separately so this can use the same button art as LOBBY and PLAY AGAIN.
+    const button = sprite(this.sp);
+    puppetSprite(CHAT_LABEL_SPRITE, 1);
+    const label = sprite(CHAT_LABEL_SPRITE);
+    label.member = member(188, 1);
+    label.ink = INK.backgroundTransparent;
+    this.setMember(eq(G.gCHat, 0) ? 'D' : '');
+    label.locH = button.bounds.left + 11;
+    label.locV = button.locV - 6;
     this.pState = sym('idle');
+  }
+
+  endSprite() {
+    sprite(CHAT_LABEL_SPRITE).member = null;
+    puppetSprite(CHAT_LABEL_SPRITE, 0);
   }
 
   mouseUp() {
@@ -63,7 +74,9 @@ export class ChatBut extends Behavior {
   }
 
   setMember(n: string) {
-    sprite(this.sp).member = this.pname + n;
+    sprite(this.sp).member = 'button' + n;
+    const shade = n === 'D' ? 128 : 204;
+    sprite(CHAT_LABEL_SPRITE).color = rgbColor(shade, shade, 0);
   }
 
   abuse(state: LValue) {
