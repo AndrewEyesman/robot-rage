@@ -284,12 +284,14 @@ export class MainFramescript {
     this.pt = point(sign.width, sign.height);
     t1.quality = s('high');
     t1.renderFormat = s('rgba8888');
-    const countdown = ['3', '2', '1', 'rage'].includes(txt);
+    // The countdown and the result signs grow and turn about their middle, as in Adobe's
+    // player; 'wait' is placed by its top left corner at full size.
+    const turning = txt !== 'wait';
     const center = point(374, 200);
-    const loc = countdown ? center : sub(center, div(this.pt, 2)) as LPoint;
+    const loc = turning ? center : sub(center, div(this.pt, 2)) as LPoint;
     camera1().addOverlay(t1, loc, 0);
     const signOverlay = overlay('Rough');
-    if (countdown) signOverlay.regPoint = point(sign.width / 2, sign.height / 2);
+    if (turning) signOverlay.regPoint = point(sign.width / 2, sign.height / 2);
     signOverlay.blend = 100;
     signOverlay.scale = 0.001;
     return undefined;
@@ -554,7 +556,6 @@ export class MainFramescript {
       }
       overlay('rough').blend = this.pCounter2 * 5;
       overlay('rough').rotation = this.pCounter2 * 18;
-      overlay('rough').loc = sub(point(374, 200), mul(div(this.pt, 2), this.overlaySize)) as LPoint;
       overlay('rough').scale = this.overlaySize;
     } else if (st === s('doneScale')) {
       this.pstartTime = the.milliSeconds;
