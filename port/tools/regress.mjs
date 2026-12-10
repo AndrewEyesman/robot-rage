@@ -1268,6 +1268,7 @@ const CHECKS = [
   { name: 'match-ranked', match: 'ranked', slow: true },
   { name: 'match-background', match: 'background', slow: true },
   { name: 'match-battery-tie', match: 'battery', slow: true },
+  { name: 'match-rematch-silence', match: 'rematch-silence', slow: true },
   { name: 'match-weapons', match: 'weapons', slow: true },
 ];
 
@@ -1756,6 +1757,44 @@ async function match(kind) {
           `${label}: the server counts it once, for both: Crusher ${before[0].win}-${before[0].lose} -> ${after[0].win}-${after[0].lose}, Rival ${before[1].win}-${before[1].lose} -> ${after[1].win}-${after[1].lose}`],
       );
     }
+    return { ok: checks.every((c) => c[0]), out: checks.map(([good, what]) => `  ${good ? 'ok  ' : 'FAIL'} ${what}`).join('\n') };
+  }
+  if (kind === 'rematch-silence') {
+    // Nothing comes between rounds, so after 20 s on the rematch screen the original's
+    // CheckPing took the silence for a lost connection and, 150 frames later, ended in a
+    // walkover: a loss counted for the winner and the result sign shown a second time, as a
+    // second overlay (docs/port-issues.md #104). Now both players go back to the lobby, the
+    // round as it was. Also: a PLAY AGAIN offer gives the opponent the full 20 s however
+    // quiet it was before; a page frozen on the rematch screen goes to the lobby too, not
+    // giving up the decided round (arenaFixes.awayLoss); and the silence clock (seconds since
+    // midnight) works past midnight, a clock set back reading as no silence.
+    const own = `const b = [10, 20].map((n) => __player.sprite(n).scriptInstanceList.find((x) => x.spendEnergy)).find((x) => x?.robotNumber === 1)`;
+    const report = (who) => `${who}|(async () => { const g = __player.globals; let signs = '-'; try { const { world } = await import('/src/movies/arena104/util.ts'); signs = world().camera(1).overlays.filter((o) => o.source.name === 'Rough').length; } catch {} return 'movie=' + __player.movie?.name + ' state=' + String(__player.frameScript?.state) + ' result=' + String(g.gMatchResult) + ' won=' + g.gWonGames + ' lost=' + g.gLostGames + ' signs=' + signs; })()|100`;
+    const clock = `host|(() => { const f = __player.frameScript, g = __player.globals, p = f.pSeconds, l = g.gLastReceivedTime;
+      const at = (now, last) => { f.pSeconds = now; g.gLastReceivedTime = last; return f.silent(); };
+      const r = 'midnight=' + at(10, 86380) + ' quiet=' + at(10, 86395) + ' setback=' + at(82800, 86390);
+      f.pSeconds = p; g.gLastReceivedTime = l; return r; })()|100`;
+    const offer = `host|(() => { __player.globals.gLastReceivedTime = __player.frameScript.pSeconds - 15; __player.sendSprite(0, 'sendRev', 'PLAY AGAIN?'); return 'offered'; })()|8000`;
+    // The client's main thread blocked 25 s, as a page frozen in the background (see 'background').
+    const freeze = `client|(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      const t = performance.now(); while (performance.now() - t < 25000) {}
+      setTimeout(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); }, 0); return 'frozen'; })()|6000`;
+    const steps = [
+      `client|(() => { ${own}; b.MakeLoser(); return b.sp; })()|8000`, report('host'), report('client'), clock,
+      offer, report('host'), report('client'), freeze, report('host'), report('client'),
+    ].map((st) => st.replace(/\s*\n\s*/g, ' '));
+    const r = await arenaMatch('match-rematch-silence', { SECONDS: '14', STEP: steps.join('§') });
+    const res = [...r.out.matchAll(/^step (?:host|client) .*? => "?([^"\n]*)"?$/gm)].map((m) => m[1]);
+    const val = (i) => res[i] ?? '';
+    const checks = [
+      [started(startStates(r.out)), 'match started'],
+      [/state=#?wait result=#?won won=1 lost=0 signs=1/.test(val(1)) && /state=#?wait result=#?lost won=0 lost=1/.test(val(2)), `the round over, both on the rematch screen (${val(1)} | ${val(2)})`],
+      [val(3) === 'midnight=true quiet=false setback=false', `the silence clock: 30 s across midnight is silence, 15 s isn't, a clock set back isn't (${val(3)})`],
+      [/movie=arena104 state=#?wait won=1/.test(val(5).replace(/ result=\S+/, '')) && /movie=arena104 state=#?wait/.test(val(6)), `a PLAY AGAIN offer after 15 s of quiet: still waiting 8 s later (${val(5)} | ${val(6)})`],
+      [!/movie=arena104/.test(val(8)) && /won=1 lost=0/.test(val(8)), `the opponent silent 20 s: the host went back to the lobby, still 1-0, no walkover (${val(8)})`],
+      [!/movie=arena104/.test(val(9)) && /won=0 lost=1/.test(val(9)), `the client, frozen 25 s on the rematch screen: back to the lobby, still 0-1, nothing given up (${val(9)})`],
+    ];
     return { ok: checks.every((c) => c[0]), out: checks.map(([good, what]) => `  ${good ? 'ok  ' : 'FAIL'} ${what}`).join('\n') };
   }
   if (kind === 'battery') {

@@ -123,6 +123,8 @@ export class MainFramescript {
       send('revenge1', propList(s('text'), s1), 'upd', 0);
       sendSprite(211, s('addChatLine'), s1, 1);
       G.gRev = G.gPlayer;
+      // #104: the opponent gets the rematch screen's 20 s to answer an offer, however long it was quiet before.
+      G.gLastReceivedTime = this.pSeconds;
     } else {
       if (contains(str, 'OK')) {
         send('revenge2', propList(s('text'), s1), 'upd', 0);
@@ -303,9 +305,20 @@ export class MainFramescript {
   }
 
   CheckPing() {
-    if (this.pSeconds > n(G.gLastReceivedTime) + 20) {
+    if (this.silent()) {
       this.noConnection();
     }
+  }
+
+  /**
+   * More than 20 s since the opponent's last message. The clock is seconds since midnight: the
+   * original's `pSeconds > gLastReceivedTime + 20` never came true again after midnight, so the
+   * silence checks stopped there (fix, docs/port-issues.md #104; checkTempo moves pSeconds past midnight too).
+   * A clock set back (daylight saving's end) reads as no silence, as in the original, not as a day of it.
+   */
+  silent() {
+    const d = (this.pSeconds - n(G.gLastReceivedTime) + 86400) % 86400;
+    return d > 20 && d < 43200;
   }
 
   /**
@@ -330,6 +343,12 @@ export class MainFramescript {
   /** arenaFixes.awayLoss: the page was away too long, or lost its connection away: give the round up as SURRENDER does. */
   awayLost() {
     this.pAway = false;
+    // #104: on the rematch screen the round is decided and the opponent claims nothing for the silence:
+    // back to the lobby, as for the opponent's silence, not a walkover (a loss and the result sign again).
+    if (this.state === s('wait')) {
+      this.goLobby();
+      return;
+    }
     sendSprite(211, s('addChatLine'), 'Robot Rage:' + TAB + 'You were away too long and lost the connection: the round goes to ' + lingoString(G.gOpponent) + '.');
     this.hideOverlay();
     this.walkover();
@@ -420,7 +439,7 @@ export class MainFramescript {
           overlay('rough').scale = 1;
           this.pSend = 1;
         }
-        if (this.pSeconds > n(G.gLastReceivedTime) + 20) {
+        if (this.silent()) {
           this.noConnection();
         } else {
           this.state = s('sendready');
@@ -623,8 +642,14 @@ export class MainFramescript {
     } else if (st === s('wait')) {
       if (this.norevenge === 1) {
         this.goLobby();
+      } else if (this.silent()) {
+        // Fix (docs/port-issues.md #104): nothing comes between rounds, so 20 s on the rematch screen
+        // without a chat line or an offer is no lost connection. The original's CheckPing here took
+        // it for one and ended in a walkover: a loss counted for the winner, and the result sign shown
+        // again (a second overlay over the first). The round is decided: both players go back to
+        // the lobby, as LOBBY takes them.
+        this.goLobby();
       }
-      this.CheckPing();
       this.checkCollision();
     } else if (st === s('waitforpong')) {
       this.pPongCount = this.pPongCount + 1;
@@ -912,7 +937,9 @@ interface TempoState {
 export function checkTempo(me: TempoState) {
   if (mod(me.pCounter, 5) === 0) {
     const tSeconds = the.systemDate.seconds;
-    if (tSeconds > me.pSeconds) {
+    // tSeconds < pSeconds: past midnight. The original waited for the clock to pass yesterday's
+    // seconds, so the speed check and the silence checks stopped at midnight (fix, #104).
+    if (tSeconds !== me.pSeconds) {
       me.pSeconds = tSeconds;
       me.pwait = Math.trunc((the.milliSeconds - me.pTime) / 30);
       me.pTime = the.milliSeconds;
