@@ -487,7 +487,10 @@ export class OnlineFramescript extends Behavior {
     s = ReplaceWord(s, '<win>', dot(temp_list, 'GameStats', 'Win'));
     s = ReplaceWord(s, '<lose>', dot(temp_list, 'GameStats', 'lose'));
     s = ReplaceWord(s, '<draw>', dot(temp_list, 'GameStats', 'draw'));
-    s = ReplaceWord(s, '<rankclass>', getRankClass(dot(temp_list, 'score'), dot(temp_list, 'preset')));
+    let rankClass = getRankClass(dot(temp_list, 'score'), dot(temp_list, 'preset'));
+    // gameFixes.aiLabel: a bot match pays half (server/results.mjs BOT_PRIZE_PER_ROUND).
+    if (isBotCard(temp_list)) rankClass = rankClass.replace('10 credits', '5 credits');
+    s = ReplaceWord(s, '<rankclass>', rankClass);
     // gameFixes.aiLabel: a bot has no P2P to ping.
     if (isBotCard(temp_list)) s = s.replace(/Connection:(\s*)<connection> \(<ping>\)/, 'Type:$1AI BOT');
     s = ReplaceWord(s, '<ping>', dot(G.gRobotData, 'ping'));

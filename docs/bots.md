@@ -238,6 +238,7 @@ robot is always ranked.
 
 The port's lobby marks bots (docs/port-issues.md #100, `?quirks=ailabel` turns it off):
 `[AI] <name>` in the room's user list (the names from `getbots`, once per page) and
-"Type: AI BOT" on the card in place of the Connection line (`#aibot: 1` in `getrobotall`).
+"Type: AI BOT" on the card in place of the Connection line (`#aibot: 1` in `getrobotall`), and
+in the same ranking class 5 credits where a player's card says 10.
 An unranked robot's circled cross and its card's Preset line are unchanged; a bot's robot
 is never unranked, so the two never meet on one line.

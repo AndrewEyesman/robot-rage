@@ -119,7 +119,8 @@
 //   challenge), and a match with one is never ranked.
 // - Bots marked as bots (?quirks=ailabel, #100; docs/bots.md): the user list shows a bot
 //   as "[AI] <name>" and its robot card says "Type: AI BOT" where players' say
-//   "Connection: ..." (a bot has no P2P to ping). The server names the bots (getbots, once
+//   "Connection: ..." (a bot has no P2P to ping) and, in the same ranking class, 5 credits
+//   for the players' 10 (a bot match pays half). The server names the bots (getbots, once
 //   per page; getrobotall's #aibot for the card). An unranked robot's mark and card line
 //   are unchanged (a bot's robot is never unranked).
 
