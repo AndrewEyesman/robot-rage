@@ -96,6 +96,9 @@ export function initWeapons(robot: Group3D, rd: LPropList, robotNumber: number, 
         } else {
           sprite(39 + robotNumber * 10 + place).visible = true;
           member('oweapon' + place + ' text').text = TAB + lingoString(namn);
+          // The opponent's name boxes are 117 px, 3 px short of your own: "Heat-Seeking Missiles" wrapped onto the
+          // next weapon's row (docs/port-issues.md #100). Your own boxes' 120 px fits it, short of the counters at 650.
+          member('oweapon' + place + ' text').width = 120;
           if (['v13', 'v14', 'v15', 'v1', 'v21', 'v22', 'v23', 'v25', 'v31', 'v32', 'v33', 'v34', 'v36'].some((v) => eq(q, sym(v)))) {
             sprite(36 + robotNumber * 10 + place).visible = false;
           }

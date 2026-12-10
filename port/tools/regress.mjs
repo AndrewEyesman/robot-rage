@@ -1793,17 +1793,21 @@ async function match(kind) {
     // What weapons do to the other player's robot, which Training and the traces can't show
     // (docs/port-issues.md #92, #93, #95): an EMP disables a robot right next to it on both screens
     // (arenaFixes.empClose), and turning the Armour Regenerator off leaves the opponent's
-    // own ammo counter alone (arenaFixes.regenOwner). ?quirks=emp,regen fails both.
+    // own ammo counter alone (arenaFixes.regenOwner). ?quirks=emp,regen fails both. The host's third
+    // weapon, Heat-Seeking Missiles, the longest name, takes one line in the client's list of the
+    // opponent's weapons (docs/port-issues.md #100).
     const put = (who) => `${who}|(() => { for (const [n, x, a] of [[10, -130, 180], [20, 130, 180]]) Object.assign(__player.sprite(n).scriptInstanceList.find((b) => b.InitRobot), { x, y: 120, angle: a, dx: 0, dy: 0, speed: 0 }); __player.sprite(10).scriptInstanceList.find((b) => b.InitRobot).damageStatus.prop('pansar', 20); return 0; })()|300`;
     const seen = (who) => `${who}|(async () => { const { member } = await import('/src/director/index.ts'); return String(__player.sprite(20).scriptInstanceList.find((b) => b.InitRobot).state) + ' slot1=' + member('weapon1 num').text; })()|100`;
     const steps = [put('client'), put('host'), seen('client'), 'host|@press:z|1000', seen('host'), 'host|@press:z|1000', seen('host'), seen('client'), 'host|@press:x|2000', seen('host'), seen('client')];
     // The spy camera looks down from the sky; the robot under it stays on the ground (#95).
     const height = `client|(() => { const r = __player.globals.gRobot1; return 'height=' + Math.round(r.worldPosition.y); })()|100`;
     steps.push('client|@press:v|1000', height, 'client|@press:v|1000', height);
-    const QUERY = [process.env.QUERY, 'hostparts=r3,t3,h2,mb3,b3,v22,v36&hostpos=t,f&clientparts=r3,t3,h2,mb3,b3,v4,v37&clientpos=t,f'].filter(Boolean).join('&');
+    steps.push(`client|(async () => { const { member } = await import('/src/director/index.ts'); const m = member('oweapon3 text'); return 'names=' + m.text.trim() + ' lines=' + m.lineCount; })()|100`);
+    const QUERY = [process.env.QUERY, 'hostparts=r3,t3,h2,mb3,b3,v22,v36,v17&hostpos=t,f,t&clientparts=r3,t3,h2,mb3,b3,v4,v37&clientpos=t,f'].filter(Boolean).join('&');
     const r = await arenaMatch('match-weapons', { SECONDS: '14', STEP: steps.join('§'), QUERY });
     const val = [...r.out.matchAll(/^step (?:host|client) .*import.* => "?([^"\n]*)"?$/gm)].map((m) => m[1]);
     const heights = [...r.out.matchAll(/^step client .* => "height=(-?\d+)"$/gm)].map((m) => Number(m[1]));
+    const names = r.out.match(/^step client .* => "names=([^"\n]*)"$/m)?.[1] ?? 'no answer';
     const checks = [
       [started(startStates(r.out)), 'match started'],
       [/slot1=10$/.test(val[0]), `the client's grenades (${val[0]})`],
@@ -1811,6 +1815,7 @@ async function match(kind) {
       [/slot1=10$/.test(val[3]), `the client's own counter still shows them (${val[3]})`],
       [/^#?stunned/.test(val[4]) && /^#?stunned/.test(val[5]), `an EMP up close disables the client's robot on both screens (${val[4]} | ${val[5]})`],
       [heights.length === 2 && heights.every((y) => Math.abs(y + 530) < 100), `the spy camera leaves the robot on the ground (height ${heights.join(', then ')})`],
+      [names === 'Heat-Seeking Missiles lines=1', `the opponent's longest weapon name on one line (${names})`],
     ];
     return { ok: checks.every((c) => c[0]), out: checks.map(([good, what]) => `  ${good ? 'ok  ' : 'FAIL'} ${what}`).join('\n') };
   }

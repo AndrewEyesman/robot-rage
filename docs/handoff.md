@@ -22,9 +22,10 @@ anti-cheat rules and moderation.
   (`clienterrors.mjs`, fed by `port/web/src/error-report.ts`).
 - **Matches** go directly between the two browsers over WebRTC when they can, with the
   relay as the fallback (`port/web/src/director/p2p.ts`).
-- **Fixes to the original's bugs** are enhancements kept apart from the translations
-  (`movies/fixes.ts`, `movies/arena104/enhancements.ts`, `movies/factory0604/enhancements.ts`),
-  each switchable back with `?quirks=...` and guarded by a regression check.
+- **Fixes to the original's bugs** go straight into the code, with a comment naming the
+  issue and a regression check: no `?quirks=` flag or Settings toggle for a bug fix.
+  Older fixes still have switches (`movies/fixes.ts`, `movies/arena104/enhancements.ts`,
+  `movies/factory0604/enhancements.ts`), but they aren't a pattern to copy.
 - **dirplayer** isn't kept playable any more: it's only the reference that runs the
   original scripts, for the port's tick traces (`decisions.md` §6). **Adobe's player**
   under Wine in Docker is the visual reference (`docs/reference.md`).

@@ -77,8 +77,11 @@ lighting normals stored in the 3D models, so the extractor rebuilds and smooths 
 - Translate the original scripts directly, keeping their structure and numbers.
 - Check each piece against something real: dirplayer running the original code (tick
   traces) or Adobe's player (screenshots and its Lingo REPL).
-- Keep enhancements separate from the original logic, so the original behaviour stays
-  available and testable.
+- Fix the original's bugs in place, with a comment naming the issue
+  (`docs/port-issues.md`) and a regression check. A bug fix gets no `?quirks=` flag and no
+  Settings toggle (the maintainer, 2026-12-10: "this is a bug fix"). A switch is for an
+  optional change of look or feel, such as widescreen, and only when the maintainer
+  asks for one.
 - Commit the ported TypeScript, but never the game files, the extracted assets
   (`port/assets/`), the decompiled scripts, or Adobe/Windows binaries. The repository
   stays private.

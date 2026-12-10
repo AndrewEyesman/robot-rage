@@ -13,9 +13,11 @@ nothing to gain for play).
 
 Faithful to the original but bad for play, in a browser or anywhere. The maintainer's rule
 (2026-10-24): functionality first, then accuracy, so these are fixed without waiting
-for a decision, as enhancements kept apart from the translated scripts
-(`movies/arena104/enhancements.ts` in the arena, `movies/fixes.ts` elsewhere), each switchable back to the original (`?quirks=...`)
-and guarded by a regression check.
+for a decision. Each is fixed in place, with a comment naming its issue and a regression
+check guarding it. A bug fix gets no `?quirks=` flag or Settings toggle (the maintainer,
+2026-12-10). Many of the older fixes below have one (`arenaFixes` in
+`movies/arena104/enhancements.ts`, `gameFixes` in `movies/fixes.ts`); they aren't a
+pattern to copy.
 
 | # | Issue | Where | Status |
 | --- | --- | --- | --- |
@@ -51,6 +53,7 @@ and guarded by a regression check.
 | 95 | **The Spy Cam put its user's robot up in the sky, for good** (the maintainer, on a friend's robot in a match; 2026-12-03; port only). The camera's #top view does `trgPos = gRobot1.worldPosition`, `trgPos.y = 10000`. In Adobe's player a vector held in a variable is a copy (measured: `worldPosition`, `transform.position` and `transform.rotation`; only a chained write such as `node.worldPosition.y = 5`, or one through a held transform, moves the node). The port's vectors stay bound, so the robot's own group went to y 10000 and kept that offset after the camera closed, on its user's screen. The camera now duplicates it; no other script writes to a held node vector. `match-weapons`. | arena104 s007, director/s3d/vector.ts | fixed |
 | 96 | **Shots flashed in the middle of the arena, off the robot** (the maintainer: the spear gun; 2026-12-03; port only). Smooth drawing blends a node's last two places in its parent, but a spear leaves its gun for the world as it's fired: its place on the gun was drawn as a place in the arena, so for a movie frame it streaked in from the arena's centre (guided missiles and the Mini-Robot too). A node with a new parent, or one that was hidden, is now drawn where it is. The laser's hits "in the air" were #91's sparks from the last frame's emitter. `weapons-drawn-in-place`. | director/s3d/renderer.ts | fixed |
 | 97 | **The lobby's country list counted half the players in a room** (the maintainer, 2026-12-05: United Kingdom read 1 with 3 players in its East room). For a player "behind a router" (any ipcode but `0000`) the country buttons (lobby060_ 87) and room buttons (lobby060_ 31) show each room's LIST count halved, rounded up (`(n + 1) / 2`), while the room's own list (robotwars s002 `buildUserList`) counts everyone it shows. Every port player is behind the same router (docs/notes.md, Lobby), so 2 players read 1 and 3 read 2. The country's total also left out its ranked rooms 4 and 5 (Master, Elite): its behavior lists 7 of the 9 rooms (found by review, 2026-12-05). Fixed as an enhancement (`gameFixes.roomCount`, `?quirks=roomcount`): the counts are the room's players, and a country's total is all 9 rooms. `lobby-room-buttons` checks a room button. The counts still refresh with the lobby's LIST poll, every 15 s. `lobby-entry`. | lobby060_ s087, s031 | fixed (enhancement) |
+| 100 | **The opponent's longest weapon name ran into the next one** (the maintainer, 2026-12-10, from a match screenshot: "Heat-Seeking" on one row, "Missiles" printed over "Razor Discs" on the next). The match panel's weapon names are a TAB and the name, in Impact 11 with a tab stop at 18 px, in boxes of 120 px for your own robot (after "(Z)") and 117 px for the opponent's. "Heat-Seeking Missiles" is 102 px (the cast's embedded Impact glyphs), exactly what your own box leaves it, 3 px more than the opponent's, so it wrapped there and its second line, starting at the box's left edge, sat on top of the next weapon's row. It's the only name that long (Armour Regenerator, the next, is 95). The original's score has the same boxes and font, so it surely wraps in Adobe's player too (not run there). Fixed (arena104 s006 `initWeapons`): the opponent's name boxes are 120 px like your own, still ending short of the opponent's counters (650). `match-weapons`. | arena104 s006 | fixed |
 
 ## Original game quirks kept
 

@@ -69,8 +69,7 @@ labels, sprites and behaviors stay exactly where the original put them. Read
   integers use `Math.trunc(a / b)`; where it formats a float use the library.
 - **Keep the original's structure and numbers.** Same handler names, same states, same
   constants, same order of operations, including quirks and bugs (note them with a
-  comment, don't fix them in the translation). Bugs that hurt play are then fixed as
-  enhancements, kept apart and switchable back (see Issues).
+  comment). Bugs that hurt play are then fixed in place (see Issues).
   Comments explain Director behaviour the code relies on, not what the line does.
 - **Never commit** the decompiled scripts, extracted assets, game files or Adobe
   binaries. The translated TypeScript is fine to commit (the maintainer's call).
@@ -106,12 +105,14 @@ kept on purpose, differences between the port and Adobe's player, fixes to the
 original, runtime fixes, and tooling problems. Say what happens, why, and where.
 
 The maintainer's rule: functionality first, then accuracy. An original bug that hurts play (in
-a browser or anywhere) is fixed without waiting for a decision, as an enhancement: the
-translated script keeps the original's logic behind a flag (`arenaFixes` in
-`movies/arena104/enhancements.ts` is the pattern; outside the arena, `gameFixes` in
-`movies/fixes.ts`), a `?quirks=...` setting restores
-the original, and a regression check guards the fix. Frame rates: never below what the
-score asks for; higher is better.
+a browser or anywhere) is fixed without waiting for a decision, in place: change the
+translated script, with a comment saying what the original did and naming the issue in
+`docs/port-issues.md`, and guard the fix with a regression check. A bug fix gets no
+`?quirks=` flag and no Settings toggle (the maintainer, 2026-12-10: "this is a bug fix").
+The switches in `arenaFixes` (`movies/arena104/enhancements.ts`) and `gameFixes`
+(`movies/fixes.ts`) are older fixes, not a pattern to copy. A switch is for an optional
+change of look or feel (widescreen, smooth drawing), and only when the maintainer asks
+for one. Frame rates: never below what the score asks for; higher is better.
 
 ## Checking
 

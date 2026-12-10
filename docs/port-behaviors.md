@@ -86,6 +86,7 @@ Add a line whenever something is verified to work, and an automated check to
 | The claw at the front reaches out ahead of the chassis while it opens and closes | `claw-reaches-forward` |
 | Particle effects (explosions, sparks, exhaust, flames, the force field and EMP) fall, slow down, follow their weapon, start and fire again as Adobe's player draws them, at any display rate (docs/port-issues.md #91) | `runtime-unit` ("3d particles") |
 | In a match an EMP disables a robot right next to it, on both screens; the opponent's Armour Regenerator leaves your ammo counter alone | `match-weapons` |
+| In a match the opponent's weapon names each take one line, the longest (Heat-Seeking Missiles) too (docs/port-issues.md #100) | `match-weapons` |
 | The Spy Cam (V) looks down from above and leaves its robot on the ground, while open and after (docs/port-issues.md #95) | `match-weapons` |
 | Shots, missiles and sparks are drawn where the game has them, from the first display frame (docs/port-issues.md #91, #96) | `weapons-drawn-in-place` |
 | The laser cannon's beam goes forward from the cannon | `laser-fires-forward` |
