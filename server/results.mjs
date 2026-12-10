@@ -46,8 +46,20 @@
 // counted over confirmed rounds only. A robot's matches are settled when its
 // owner next loads or saves the robot (after its last unconfirmed report has had
 // time to be confirmed); the prize becomes a pending credit (economy).
+//
+// Matches against a bot (bots/identities.mjs, `isBot`; docs/bots.md): ranked when both
+// robots' scores fall in one ranking band, as the arena decides (lobby060_ getRankClass
+// sets rankgame from the scores; arena104 rankatspel then gates the reports, the score and
+// the prize); across bands they play unranked here too. A bot against an unranked robot is
+// a friendly like any other (above). Ranked, they pay half (BOT_PRIZE_PER_ROUND; the score
+// change is halved in onRound's caller), and the bot's side never costs a player anything
+// for its own failings: a void blames nobody (the bot's own simulation of the match can
+// disagree with the player's arena), and the bot's lone claim never becomes a walkover (a
+// player whose arena didn't count the match as ranked leaves it without reporting, which
+// is no disconnect).
 
 import { isUnranked } from "./presets.mjs";
+import { rankIndex } from "./bots/tiers.mjs";
 
 export const REPORT_WINDOW_MS = 30_000; // default: a round's two reports must arrive this close together
 export const WALKOVER_MS = 60_000; // a walkover claim and the other side's leaving must be this close together
@@ -58,13 +70,15 @@ const MAX_ROUNDS = 15; // ties included; a cap on what one match can record
 const DAY_MS = 24 * 60 * 60_000;
 const MAX_VOIDS = 30; // the voids a match record keeps
 export const PRIZE_PER_ROUND = 10;
+export const BOT_PRIZE_PER_ROUND = 5;
 
 /**
- * `onRound(winner, own, opponent)`: a ranked round counted (robots); `onRecord`: the
+ * `onRound(winner, own, opponent, match)`: a ranked round counted (robots); `onRecord`: the
  * same for a round between two robots of one preset (wins and losses only). `robot(id)`: a
- * robot by id. `reportWindowMs`, `walkoverMs`, `rankedPerPairPerDay` (0: no limit): limits.mjs.
+ * robot by id. `isBot(robotid)`: whether a robot is a bot's. `reportWindowMs`,
+ * `walkoverMs`, `rankedPerPairPerDay` (0: no limit): limits.mjs.
  */
-export function createResults(store, log, { onRound, onRecord = () => {}, robot = (id) => store.robot(id), reportWindowMs = REPORT_WINDOW_MS, walkoverMs = WALKOVER_MS, rankedPerPairPerDay = 0 }) {
+export function createResults(store, log, { onRound, onRecord = () => {}, robot = (id) => store.robot(id), isBot = () => false, reportWindowMs = REPORT_WINDOW_MS, walkoverMs = WALKOVER_MS, rankedPerPairPerDay = 0 }) {
   const REPORT_WINDOW_MS = reportWindowMs;
   const WALKOVER_MS = walkoverMs;
   // A lone claim is void once it can be neither confirmed nor a walkover.
@@ -120,7 +134,9 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
     const unrankedRobot = isUnranked(host) || isUnranked(guest);
     const samePreset = isUnranked(host) && host.preset === guest.preset && !overLimit;
     const friendly = unrankedRobot && !samePreset;
-    const unranked = unrankedRobot || overLimit;
+    const bot = isBot(host.robotid) || isBot(guest.robotid);
+    const otherBand = bot && rankIndex(host.score ?? 0) !== rankIndex(guest.score ?? 0);
+    const unranked = unrankedRobot || otherBand || overLimit;
     const m = {
       id,
       host: host.robotid,
@@ -132,6 +148,7 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
       unranked,
       ...(samePreset ? { samePreset: true } : {}),
       ...(friendly ? { friendly: true } : {}),
+      ...(bot ? { bot: true } : {}),
       rounds: 0,
       tally: { [host.robotid]: { won: 0, lost: 0, draw: 0 }, [guest.robotid]: { won: 0, lost: 0, draw: 0 } },
       pending: {},
@@ -139,7 +156,7 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
     };
     matches()[id] = m;
     store.save();
-    log("match started", id, host.robotname, "vs", guest.robotname, authenticated ? "" : "(no session)", unrankedRobot ? "(unranked robot)" : unranked ? `(unranked: ${today} ranked matches between these accounts today)` : "");
+    log("match started", id, host.robotname, "vs", guest.robotname, authenticated ? "" : "(no session)", unrankedRobot ? "(unranked robot)" : otherBand ? "(unranked: ranking bands differ)" : unranked ? `(unranked: ${today} ranked matches between these accounts today)` : "");
     return m;
   }
 
@@ -157,7 +174,7 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
       t[winner].won++;
       t[loser].lost++;
     }
-    if (!m.unranked) onRound(winner, own, opponent);
+    if (!m.unranked) onRound(winner, own, opponent, m);
     else if (m.samePreset) onRecord(winner, own, opponent);
     if (t[m.host].won >= WINS_TO_END || t[m.guest].won >= WINS_TO_END || m.rounds >= MAX_ROUNDS) m.closed = true;
   }
@@ -169,10 +186,11 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
    * the robot ids whose accounts the void counts against, as `kind`.
    */
   function voidRound(m, kind, reports, blamed, now) {
+    if (m.bot) blamed = [];
     (m.voids ||= []).push({ at: now, kind, reports, blamed });
     if (m.voids.length > MAX_VOIDS) m.voids.splice(0, m.voids.length - MAX_VOIDS);
     for (const id of blamed) bump(id, kind);
-    log("result void", m.id, kind, blamed.length ? `(${blamed.map(nameOf).join(", ")})` : "(nobody's: the claimant left first)");
+    log("result void", m.id, kind, blamed.length ? `(${blamed.map(nameOf).join(", ")})` : m.bot ? "(nobody's: a bot match)" : "(nobody's: the claimant left first)");
   }
 
   /**
@@ -212,6 +230,7 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
     for (const id of [m.host, m.guest]) {
       const claim = m.pending[id];
       if (!claim || claim.winner !== id || now - claim.at <= REPORT_WINDOW_MS) continue;
+      if (m.bot && isBot(id)) continue;
       const otherId = id === m.host ? m.guest : m.host;
       const theirLeave = m.left[otherId];
       const myLeave = m.left[id];
@@ -301,7 +320,8 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
       if (theirs && now - theirs.at <= REPORT_WINDOW_MS) continue;
       m.settled[robotid] = true;
       const { won, lost } = m.tally[robotid];
-      if (!m.unranked && won > 0 && won >= lost) prizes.push({ amount: PRIZE_PER_ROUND * won, reason: `match ${m.id}: ${won}-${lost}` });
+      const perRound = m.bot ? BOT_PRIZE_PER_ROUND : PRIZE_PER_ROUND;
+      if (!m.unranked && won > 0 && won >= lost) prizes.push({ amount: perRound * won, reason: `match ${m.id}: ${won}-${lost}${m.bot ? " (bot match, half)" : ""}` });
     }
     if (prizes.length) store.save();
     return prizes;

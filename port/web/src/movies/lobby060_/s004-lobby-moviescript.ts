@@ -14,7 +14,7 @@ import { FormatUserName, getUserIpCode } from '../robotwars/s004-new-init';
 import { isBehindRouter } from '../robotwars/s005-changes';
 import { getMyIP } from '../robotwars/s034-get-my-ip';
 import { getranking } from '../robotwars/s240-getranking';
-import { gameFixes } from '../fixes';
+import { gameFixes, listName } from '../fixes';
 import { myPreset, presetById } from '../presets';
 import { eq, setMU } from './util';
 
@@ -189,7 +189,7 @@ export function getOnlineRobotId(_me: unknown, who: LValue): LPropList | undefin
   let opdata: LPropList | undefined;
   for (let i = 1; i <= tempList.count; i++) {
     const u = tempList.getAt(i);
-    if (eq(item(lingoString(dot(u, 'displayName')), 1), who)) {
+    if (eq(listName(item(lingoString(dot(u, 'displayName')), 1)), who)) {
       opdata = new LPropList();
       opdata.addProp(sym('robotname'), FormatUserName(lingoString(dot(u, 'name'))));
       opdata.addProp(sym('ircrobotname'), dot(u, 'name'));

@@ -166,6 +166,9 @@ export class IrcServer {
 
   nick(client, nick) {
     if (!nick) return;
+    // A nick is one IRC word without the prefix's separators, which a reserved (bot) nick
+    // could hide behind; the game's nicks have none (robotwars formatInternalUserName).
+    if (/[\s!@]/.test(nick)) return this.drop(client, "Invalid nickname");
     const refused = client.admit(nick, client.pass);
     if (refused) return this.drop(client, refused);
     const other = this.findNick(nick);

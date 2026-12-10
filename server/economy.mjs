@@ -153,6 +153,25 @@ const count = (list) => {
   return m;
 };
 
+// robotwars script 49: the space (`utrymme`) each part takes, or gives (chassis, tower).
+export const SPACE = {
+  r1: 4, r2: 6, r3: 8, t1: 2, t2: 3, t3: 4,
+  ma1: 1, mb1: 1, ma2: 2, mb2: 2, ma3: 3, mb3: 3, b1: 1, b2: 1, b3: 0.5,
+  v13: 2, v2: 3, v15: 2, v6: 0, v7: 0, v8: 2, v14: 2, v10: 2, v11: 2, v12: 3, v21: 2, v22: 2, v23: 1, v24: 2, v25: 3, v26: 3,
+  v1: 5, v9: 3, v4: 2, v16: 1, v17: 1, v3: 2, v31: 5, v32: 3, v33: 2, v34: 2, v35: 2, v36: 3, v37: 0,
+};
+
+/**
+ * The workshop's space rule (robotwars s013 EnoughRoomForPart, checked as each part goes
+ * in): the parts other than the chassis, tower and wheels take no more space than the
+ * chassis and tower give. Not applied to saves; the bots' builds keep to it.
+ */
+export function spaceProblem(slots) {
+  const room = [...slots.ram, ...slots.torn].reduce((sum, part) => sum + SPACE[part], 0);
+  const used = ["motor", "batteri", "vapen"].flatMap((slot) => slots[slot]).reduce((sum, part) => sum + (SPACE[part] ?? 0), 0);
+  return used > room ? `parts take ${used} space of ${room}` : undefined;
+}
+
 /** The cheapest way to have bought these parts: their prices, less the packs' discount where a whole pack is there. */
 export function cheapestCost(added) {
   const n = count(added);

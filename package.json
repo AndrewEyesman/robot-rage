@@ -4,9 +4,10 @@
   "type": "module",
   "scripts": {
     "start": "node server/index.mjs",
-    "test": "node scripts/test-multiplayer.mjs && node port/tools/regress.mjs",
-    "test:full": "node scripts/test-multiplayer.mjs && node port/tools/regress.mjs --full",
-    "test:server": "node scripts/test-multiplayer.mjs",
+    "test": "node scripts/test-multiplayer.mjs && node scripts/test-bots.mjs && node port/tools/regress.mjs",
+    "test:full": "node scripts/test-multiplayer.mjs && node scripts/test-bots.mjs && node port/tools/regress.mjs --full",
+    "test:server": "node scripts/test-multiplayer.mjs && node scripts/test-bots.mjs",
+    "test:bots": "node scripts/test-bots.mjs",
     "test:port": "node port/tools/regress.mjs",
     "test:fast": "node port/tools/regress.mjs --fast"
   },

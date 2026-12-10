@@ -117,9 +117,15 @@
 //   plays for points or credits and isn't on the highscore. The lobby marks unranked
 //   robots (a circled cross in the room's list; the preset on the robot's card and in a
 //   challenge), and a match with one is never ranked.
+// - Bots marked as bots (?quirks=ailabel, #100; docs/bots.md): the user list shows a bot
+//   as "[AI] <name>" and its robot card says "Type: AI BOT" where players' say
+//   "Connection: ..." (a bot has no P2P to ping). The server names the bots (getbots, once
+//   per page; getrobotall's #aibot for the card). An unranked robot's mark and card line
+//   are unchanged (a bot's robot is never unranked).
 
 import { G, TextualMember, dot, member, netDone, netError, netTextResult, player, setRelaySession } from '../director';
-import { LPropList, lingoString, sym, value, type LValue } from '../lingo';
+import { LList, LPropList, lingoString, sym, value, type LValue } from '../lingo';
+import { latin1Text } from '../director/net';
 import { rocket_encrypt } from './robotwars/s072-rocket-encrypt';
 import { emptyRobotProplist } from './robotwars/s011-purl';
 import { onSettingChange, setting } from '../settings';
@@ -149,6 +155,7 @@ export const gameFixes = {
   doorButtons: !quirks.includes('doorbuttons'),
   roomCount: !quirks.includes('roomcount'),
   presets: !quirks.includes('presets'),
+  aiLabel: !quirks.includes('ailabel'),
 };
 
 // The kept login changes only this browser: the player's Settings choose it.
@@ -275,3 +282,26 @@ export function challengerData(ircrobotname: LValue, robotname: LValue, ipcode: 
     [sym('ipcode'), ipcode],
   ]);
 }
+
+let botNames: Set<string> | undefined;
+
+/** gameFixes.aiLabel: a player's name as the user list shows it, "[AI] " first for a bot. */
+export function listName(name: string): string {
+  if (!gameFixes.aiLabel) return name;
+  if (!botNames) {
+    botNames = new Set();
+    fetch(`${location.origin}/api/main.asp`, { method: 'POST', body: new URLSearchParams({ action: 'getbots' }) })
+      .then((r) => latin1Text(r))
+      .then((text) => {
+        const reply = value(text);
+        const names = reply instanceof LPropList ? reply.getaProp(sym('names')) : undefined;
+        for (const n of names instanceof LList ? names.items : []) botNames!.add(lingoString(n).toLowerCase());
+        if (botNames!.size && G.gRoom) Object.assign(G.gRoom as object, { pForceUpdate: 1, pRefreshTime: 0 });
+      })
+      .catch(() => {});
+  }
+  return botNames.has(name.toLowerCase()) ? '[AI] ' + name : name;
+}
+
+/** gameFixes.aiLabel: whether a getrobotall reply is a bot's. */
+export const isBotCard = (reply: LValue) => gameFixes.aiLabel && reply instanceof LPropList && reply.getaProp(sym('aibot')) === 1;

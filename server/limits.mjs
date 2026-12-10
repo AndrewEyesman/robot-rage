@@ -25,6 +25,7 @@ const flag = (env, name) => {
 };
 
 const MINUTE = 60_000;
+const EXEMPT = Symbol("exempt sockets");
 const DAY = 24 * 60 * MINUTE;
 
 /** The limits, from the environment (each variable named next to its default). */
@@ -226,7 +227,9 @@ export class Bucket {
 /**
  * The WebSocket caps: connections open per address and in total, new connections
  * per address per minute, and the heartbeat that closes sockets that stopped
- * answering (a closed laptop, a dropped network).
+ * answering (a closed laptop, a dropped network). Exempt sockets (a bot worker's, with
+ * its bot session: many bots share one host) skip the per-address caps and count only
+ * in the total.
  *
  * A socket that answers in its own messages gets no WebSocket pings: through the
  * Cloudflare tunnel a ping now and then cut the browser's side of a busy socket on
@@ -251,16 +254,18 @@ export class SocketGuard {
   }
 
   /** Why a new connection from `address` is refused (an HTTP status and text), or undefined. */
-  refuse(address) {
+  refuse(address, { exempt = false } = {}) {
     const { wsTotal, wsPerAddress } = this.limits;
     if (wsTotal && this.total >= wsTotal) return [503, "Service Unavailable"];
+    if (exempt) return undefined;
     if (wsPerAddress && (this.open.get(address)?.size ?? 0) >= wsPerAddress) return [429, "Too Many Requests"];
     if (!this.newPerMinute.hit(address)) return [429, "Too Many Requests"];
     return undefined;
   }
 
   /** Counts an accepted socket until it closes, and watches it with the heartbeat. */
-  track(ws, address) {
+  track(ws, address, { exempt = false } = {}) {
+    if (exempt) address = EXEMPT;
     let set = this.open.get(address);
     if (!set) this.open.set(address, (set = new Set()));
     set.add(ws);

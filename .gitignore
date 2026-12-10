@@ -15,5 +15,7 @@ port/extract/target/
 port/web/dist/
 # The Cloudflare tunnel token (deploy/tunnel.env.example).
 deploy/tunnel.env
+# Bot credentials (scripts/provision-bots.mjs): the worker's tokens and the game's bots.json.
+/deploy/bot-secrets/
 # docker compose settings (TRUST_PROXY, BIND, ...).
 .env
