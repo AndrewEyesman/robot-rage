@@ -45,11 +45,6 @@ export class DiscBehavior {
     this.sp = sp0;
     this.pstartTime = the.milliSeconds;
     this.robotSp = rsp;
-    // A fix: createSprite put this sprite at VectorToPoint of the 3D position, which is
-    // 5 times the map's scale, so for a frame (a smash: its whole life) the red or yellow
-    // hit-test sprite could land on the stage and show through the panel's battery
-    // windows. It starts at its map position (the position / 5), off the stage.
-    sprite(this.sp).loc = VectorToPoint(div(_v0, 5.0) as LVector);
     if (rsp === 10) {
       this.robot2Sp = 20;
       this.suffix = '1';

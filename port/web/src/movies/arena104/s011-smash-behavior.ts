@@ -1,10 +1,9 @@
 // arena104 behavior 11 "smash behavior": a burst of fire particles at a point (grenade
 // and rocket hits create one through the frame script's createSprite), gone after 1.2 s.
 
-import { member, sendSprite, sprite, the } from '../../director';
+import { member, sendSprite, the } from '../../director';
 import { vector, type Model } from '../../director/s3d';
-import { LList, div, rgb, sym, type LColor, type LSymbol, type LValue, type LVector } from '../../lingo';
-import { VectorToPoint } from './s006-arena-3d';
+import { LList, rgb, sym, type LColor, type LSymbol, type LValue, type LVector } from '../../lingo';
 import { world } from './weapon-util';
 
 // global world
@@ -25,11 +24,6 @@ export class SmashBehavior {
     this.y = v0.y;
     this.z = v0.z;
     this.col = col0;
-    // A fix: createSprite put this sprite at VectorToPoint of the 3D position, which is
-    // 5 times the map's scale, so for a frame (a smash: its whole life) the red or yellow
-    // hit-test sprite could land on the stage and show through the panel's battery
-    // windows. It starts at its map position (the position / 5), off the stage.
-    sprite(this.sp).loc = VectorToPoint(div(v0, 5.0) as LVector);
     this.pstartTime = the.milliSeconds;
     this.m = world().newModel('smash' + this.sp);
     this.InitSmoke();
