@@ -163,9 +163,21 @@ a worker must not read that character as a number. The server also accepts `_r` 
 | `premium` | optional, `true` for the tier's premium robot (tiers 4 and 5 only) |
 | `room` | optional IRC channel sent with the session |
 
-Anything else, a duplicate, or a login or robot name a player owns stops the server at
-startup with the entry's number and the reason (never the file's contents). Changes take
-effect at the next start. An entry removed keeps its robot, history and scoring rules (and
+A mistake in the file itself (not a JSON array, an unknown field, a bad format, a
+duplicate between entries) stops the server at startup with the entry's number and the
+reason (never the file's contents). A clash with the database doesn't: a bot whose login
+belongs to a player, whose robot name (in any case) another account's robot has, or whose
+account owns another robot (its entry renamed) is **skipped** with a warning in the log
+(`bots: BOT_CONFIG_FILE entry <n> (<login>, <robot name>) skipped: <reason>`), and the
+server starts with the others. A skipped bot is inert: its token gets `401` like an unknown
+one, nothing is seeded or changed for it, its name isn't reserved and the player's robot is
+an ordinary player's (no `[AI]` mark, full scoring); its relay address stays reserved, for
+nobody (the port's own addresses are never `10.0.x.x`). The other bots of its tier keep
+their variants. With every entry skipped there is no bot endpoint and the `Authorization`
+header is ignored, as without bots; the reservations above still apply. The bot names are
+public, so a player can take one before bots are configured; the operator resolves the
+clash by removing or renaming the player's robot (or account) in the database, or by
+renaming or removing the entry, and restarting. Changes take effect at the next start. An entry removed keeps its robot, history and scoring rules (and
 its name stays reserved), but its token no longer works.
 
 ## Setting up

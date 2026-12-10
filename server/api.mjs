@@ -293,9 +293,13 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
       };
     },
 
-    // The bots' robot names, for the port's lobby list's "[AI]" labels (once per page).
+    // The bots' robot names, for the port's lobby list's "[AI]" labels (once per page); not
+    // a name a player's robot shares (data from before the checks), which the port can't tell apart.
     getbots() {
-      return { err: 0, names: store.allRobots().filter((r) => isBot(r.robotid)).map((r) => r.robotname) };
+      const robots = store.allRobots();
+      const key = (r) => String(r.robotname).trim().toLowerCase();
+      const players = new Set(robots.filter((r) => !isBot(r.robotid)).map(key));
+      return { err: 0, names: robots.filter((r) => isBot(r.robotid) && !players.has(key(r))).map((r) => r.robotname) };
     },
 
     // Plain text, not a property list: the client splits it on TAB.

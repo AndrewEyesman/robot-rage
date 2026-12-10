@@ -2,14 +2,16 @@
 // worker: raw HTTP and WebSocket clients stand in for one.
 //
 //   1. in-process: the tiers' builds and budgets, the paint jobs, BOT_CONFIG_FILE's
-//      validation and seeding, the session exchange's limits, the provisioning script,
+//      validation and seeding, a bot whose login or name a player owns (skipped, the player
+//      untouched), the session exchange's limits, the provisioning script,
 //      the ranking rules (half, the bot's fixed score, across bands unranked, an unranked
 //      robot's match a friendly), the actions a bot session may use, getbots and #aibot,
 //      and the Docker image holding every module the server imports;
 //   2. over a real game server: no bot endpoint without configuration; tokens, the
 //      reservations of a bot's login, nick, robot and relay address (each refusal's
 //      reason), the relay's sender checks, the lobby as a bot uses it (ipcode 0000, its
-//      relay address in SMUS_GetIP, an unranked robot's challenge), token rotation,
+//      relay address in SMUS_GetIP, an unranked robot's challenge), a player owning a bot's
+//      name (the server starts without that bot), a broken file stopping it, token rotation,
 //      fourteen bots from one address under tight per-address limits, and a bot
 //      session's fixed lifetime (BOT_SESSION_MS).
 //
@@ -189,12 +191,82 @@ async function unitChecks() {
     refused([entries[0], { ...entries[1], address: entries[0].address }], /entry 2: duplicate address/);
     refused([entries[0], { ...entries[1], robotName: "RAGEBOT" }], /duplicate robotName/);
     refused([entries[0], { ...entries[1], tokenSha256: entries[0].tokenSha256 }], /duplicate tokenSha256/);
-    // A player's login or robot name can't become a bot's.
-    const player = store.createMember("someone@bot.robotrage", "pw");
-    store.createRobot(player.id, "Taken");
-    refused([{ ...entries[0], login: "someone@bot.robotrage" }], /login belongs to a player/);
-    refused([{ ...entries[0], robotName: "Taken" }], /robot name belongs to another account/);
     assert.ok(new BotIdentities(store, [{ ...entries[1], premium: false }]));
+    done();
+  });
+
+  await step("config clashes: a bot whose login or robot name (any case or spacing) a player owns is skipped with a warning, inert, and the player untouched; the other bots, their variants and the address reservation stay", async () => {
+    const { store, done } = tempStore();
+    const api = (bots) => createApi(store, () => {}, { bot: bots });
+    const tokens = [0, 1, 2, 3].map(newToken);
+    const entries = [
+      { login: "steelmarrow@bot.robotrage", robotName: "Steelmarrow", address: "10.0.10.0", tier: 5, tokenSha256: digest(tokens[0]) },
+      { login: "voltgrave@bot.robotrage", robotName: "Voltgrave", address: "10.0.11.0", tier: 5, tokenSha256: digest(tokens[1]) },
+      { login: "someone@bot.robotrage", robotName: "Someone", address: "10.0.12.0", tier: 1, tokenSha256: digest(tokens[2]) },
+      { login: "ragebot@bot.robotrage", robotName: "RageBot", address: "10.0.0.0", tokenSha256: digest(tokens[3]) },
+    ];
+    // Players took the first bot of tier 5's name (another case) and a bot login (from before its namespace was reserved).
+    const player = store.createMember("pro@test", "pw");
+    const taken = store.createRobot(player.id, "steelMARROW");
+    taken.score = 777;
+    const legacy = store.createMember("someone@bot.robotrage", "pw");
+    const before = JSON.stringify([player, taken, legacy, store.robotsOf(legacy.id)]);
+    const logged = [];
+    const identities = new BotIdentities(store, entries, { log: (line) => logged.push(line) });
+    assert.equal(identities.enabled, true);
+    assert.deepEqual(identities.skipped.map((s) => s.robotName), ["Steelmarrow", "Someone"]);
+    assert.equal(logged.length, 2);
+    assert.match(logged[0], /^bots: BOT_CONFIG_FILE entry 1 \(steelmarrow@bot\.robotrage, Steelmarrow\) skipped: the bot robot name belongs to another account$/);
+    assert.match(logged[1], /entry 3 \(someone@bot\.robotrage, Someone\) skipped: the bot login belongs to a player$/);
+    assert.ok(!logged.join(" ").includes(entries[0].tokenSha256) && !logged.join(" ").includes(entries[2].tokenSha256), "no digest logged");
+    assert.equal(JSON.stringify([player, taken, legacy, store.robotsOf(legacy.id)]), before, "the players' accounts and robots untouched");
+    assert.equal(store.robotByName("Someone"), undefined, "nothing seeded for a skipped bot");
+    // The skipped bots' tokens: refused as unknown ones; the others work, tier 5's second still its variant 1.
+    for (const i of [0, 2]) assert.equal(identities.exchange(`Bearer ${tokens[i]}`, "1.2.3.4").status, 401);
+    const volt = identities.exchange(`Bearer ${tokens[1]}`, "1.2.3.4");
+    assert.equal(volt.status, 200);
+    assert.deepEqual([volt.body.robot.score, volt.body.robot.propertyList, volt.body.level], [tierBot(5, 1).score, tierBot(5, 1).propertyList, tierBot(5, 1).level]);
+    assert.equal(identities.exchange(`Bearer ${tokens[3]}`, "1.2.3.4").status, 200);
+    // The player's robot: no reserved name, no bot, no refusal anywhere; the skipped address reserved for nobody.
+    for (const name of ["Steelmarrow", "steelmarrow ", "Someone"]) assert.equal(identities.protectedName(name), false, name);
+    assert.equal(identities.isBot(taken.robotid), false);
+    assert.equal(identities.refused("steelMARROW", player, "10.55.1.1"), undefined);
+    assert.equal(identities.refused("steelMARROW", undefined, "10.55.1.1"), undefined);
+    assert.equal(identities.refused("steelMARROW", player, "10.0.10.0"), "Reserved bot address");
+    assert.equal(identities.refused("Voltgrave", store.findMember("voltgrave@bot.robotrage"), "10.0.10.0"), "Reserved bot address");
+    assert.equal(identities.refused("Voltgrave", player, "10.55.1.1"), "Bot session required", "the others' names still reserved");
+    assert.equal(api(identities)({ action: "getbots" }, { address: "127.0.0.1" }), '[#err: 0, #names: ["Voltgrave", "RageBot"]]');
+    assert.ok(!api(identities)({ action: "getrobotall", robotid: taken.robotid }, { address: "127.0.0.1" }).includes("aibot"));
+    // A restart with the clash still there: the same; once the player's robot is gone, the bot is seeded.
+    assert.equal(new BotIdentities(store, entries).skipped.length, 2);
+    store.deleteRobot(taken.robotid);
+    const fixed = new BotIdentities(store, entries);
+    assert.deepEqual(fixed.skipped.map((s) => s.robotName), ["Someone"]);
+    assert.equal(store.robotByName("Steelmarrow").score, tierBot(5, 0).score);
+    assert.equal(fixed.exchange(`Bearer ${tokens[0]}`, "1.2.3.4").status, 200);
+    // Every entry skipped: no bot endpoint, nothing thrown.
+    const lone = store.createRobot(player.id, "Lonely");
+    const none = new BotIdentities(store, [{ ...entries[3], login: "lonely@bot.robotrage", robotName: "LONELY", address: "10.0.20.0" }]);
+    assert.equal(none.enabled, false);
+    assert.equal(none.protectedName("Lonely"), false);
+    assert.equal(none.isBot(lone.robotid), false);
+    // A bot account that owns another robot (its entry renamed): skipped, its old robot still a retired bot's.
+    const renamed = new BotIdentities(store, [{ ...entries[1], robotName: "Voltgrave2" }]);
+    assert.deepEqual(renamed.skipped.map((s) => s.problem), ["the bot account owns another robot"]);
+    assert.equal(renamed.isBot(volt.body.robot.robotid), true);
+    assert.equal(renamed.protectedName("Voltgrave"), true);
+    // A duplicate in the store (data from before the checks): a player's robot by a bot's name,
+    // in other spacing, skips the bot and is never reserved, though the bot's own robot exists.
+    store.createRobot(player.id, " voltgrave");
+    const dup = new BotIdentities(store, [entries[1]]);
+    assert.deepEqual(dup.skipped.map((s) => s.problem), ["the bot robot name belongs to another account"]);
+    assert.equal(dup.protectedName("Voltgrave"), false);
+    assert.equal(dup.refused(" voltgrave", player, "10.55.1.1"), undefined);
+    store.createRobot(player.id, "VOLTGRAVE");
+    assert.equal(api(new BotIdentities(store, [entries[1]]))({ action: "getbots" }, { address: "127.0.0.1" }), '[#err: 0, #names: ["RageBot", "Steelmarrow"]]', "no [AI] mark on a shared name; the retired bots' still");
+    // Mistakes in the file itself still stop the server.
+    assert.throws(() => new BotIdentities(store, [entries[3], { ...entries[1], robotName: "RAGEBOT" }]), /entry 2: duplicate robotName/);
+    assert.throws(() => new BotIdentities(store, [{ ...entries[0], extra: 1 }]), /unknown fields/);
     done();
   });
 
@@ -434,20 +506,23 @@ async function serverChecks() {
     tier: i < 12 ? Math.floor(i / 2) : i - 8, premium: i >= 12,
   }));
   const [rageBot, spareBot] = bots;
-  const writeConfig = (path = configPath) => {
-    const list = bots.map(({ token, login, robotName, address, tier, premium }) => ({ login, robotName, address, tier, ...(premium && { premium }), tokenSha256: digest(token) }));
+  const [steelBot, voltBot] = bots.slice(10, 12);
+  const writeConfig = (path = configPath, entries = bots) => {
+    const list = entries.map(({ token, login, robotName, address, tier, premium }) => ({ login, robotName, address, tier, ...(premium && { premium }), tokenSha256: digest(token) }));
     writeFileSync(path, JSON.stringify(list), { mode: 0o600 });
   };
   const children = [];
   const sockets = new Set();
-  const startGame = async (path, { port = PORT, dir = dataDir, env = {} } = {}) => {
+  // `failing`: the server is expected to exit; its stderr goes into the output, not the console.
+  const startGame = async (path, { port = PORT, dir = dataDir, env = {}, failing = false } = {}) => {
     let output = "";
     const child = spawn(process.execPath, [join(ROOT, "server/index.mjs")], {
       cwd: ROOT,
       env: { ...process.env, PORT: String(port), DATA_DIR: dir, PUBLIC_DIR: join(dir, "public"), APP_DIR: "", LOG_DIR: "", ICE_SERVERS: "", ADMIN_TOKEN, TRUST_PROXY: "", IRC_REQUIRE_SESSION: "", BOT_CONFIG_FILE: path, BOT_SESSION_MS: "", ...env },
-      stdio: ["ignore", "pipe", "inherit"],
+      stdio: ["ignore", "pipe", failing ? "pipe" : "inherit"],
     });
     children.push(child);
+    child.stderr?.on("data", (chunk) => (output += chunk));
     child.stdout.on("data", (chunk) => {
       output += chunk;
       if (process.env.VERBOSE) process.stdout.write(chunk);
@@ -560,6 +635,7 @@ async function serverChecks() {
     };
 
     let pro;
+    let steel;
     let game = await startGame("");
     await step("no BOT_CONFIG_FILE: no bot endpoint (the API's answer to an unknown path), the Authorization header ignored, players as before", async () => {
       const reply = await requestSession(rageBot.token);
@@ -571,6 +647,9 @@ async function serverChecks() {
       pro = await playerAccount("pro@test", "Pro");
       assert.equal(prop(await mainAsp({ action: "getbots" }), "err"), "0");
       assert.ok(!(await mainAsp({ action: "getrobotall", robotid: pro.robotid })).includes("aibot"));
+      // Before bots are configured, a player takes the name of tier 5's first bot (another case).
+      steel = await playerAccount("steel@test", "steelmarrow");
+      steel.card = await mainAsp({ action: "getrobotall", robotid: steel.robotid });
     });
     await stop(game);
     writeConfig();
@@ -592,6 +671,37 @@ async function serverChecks() {
       assert.ok(original.expires - Date.now() > 5 * 60 * 60_000 && original.expires - Date.now() <= 6 * 60 * 60_000, "a bot session lasts 6 hours");
       assert.equal(original.room, undefined);
       assert.equal(original.level, tierBot(0).level);
+    });
+
+    await step("clash: a player owning a bot's robot name (another case) doesn't stop the server; that bot is skipped (logged, no digest), its token refused; the player plays on, not a bot; the tier's other bot keeps its variant", async () => {
+      assert.match(game.output(), /bots: BOT_CONFIG_FILE entry 11 \(steelmarrow@bot\.robotrage, Steelmarrow\) skipped: the bot robot name belongs to another account/);
+      assert.ok(!game.output().includes(digest(steelBot.token)), "no digest logged");
+      assert.equal((await requestSession(steelBot.token)).status, 401);
+      const volt = await exchange(voltBot);
+      assert.deepEqual([volt.robot.score, volt.robot.propertyList, volt.level], [tierBot(5, 1).score, tierBot(5, 1).propertyList, tierBot(5, 1).level]);
+      const card = await mainAsp({ action: "getrobotall", robotid: steel.robotid });
+      assert.equal(card, steel.card, "the player's robot unchanged, no #aibot");
+      const listed = await mainAsp({ action: "getbots" });
+      assert.ok(listed.includes('"Voltgrave"') && !/steelmarrow/i.test(listed), listed);
+      const sid = prop(await mainAsp({ action: "loginmember", membername: "steel@test", password: "pw" }), "sid");
+      assert.ok(sid);
+      const lobby = await playerLobby("_R0steelmarrow9CB2", "10.66.4.1", sid);
+      lobby.send("JOIN #rw14e");
+      await lobby.expect((w) => w[1] === "366", "366");
+      (await playerLobby("steelmarrow9CB3", "10.66.4.2", "")).ws.close();
+      // Its relay connections as a player's: frames between it and another player pass.
+      const listener = relayClient(await open(`${WS}/ws/p2p/listen?addr=10.66.4.1&user=steelmarrow&sid=${sid}`));
+      const proSid = prop(await mainAsp({ action: "loginmember", membername: "pro@test", password: "pw" }), "sid");
+      const peer = relayClient(await open(`${WS}/ws/p2p/connect?addr=10.66.4.1&sid=${proSid}`));
+      peer.send("Pro", ["System"], "Logon", "logon");
+      await listener.expect("WaitForNetConnection");
+      peer.send("Pro", ["steelmarrow"], "ready");
+      await listener.expect("ready");
+      listener.send("steelmarrow", ["Pro"], "ready ok");
+      await peer.expect("ready ok");
+      // The skipped bot's address is reserved for nobody, the player too.
+      await rejectIrc("_R0steelmarrow9CB2", steelBot.address, sid, "Reserved bot address", { bearer: undefined });
+      for (const ws of [lobby.ws, listener.ws, peer.ws]) ws.close();
     });
 
     await step("auth: another bot's session or a player's, sent as a worker sends it, claims no bot's robot, nick or address (each refusal's reason)", async () => {
@@ -694,6 +804,19 @@ async function serverChecks() {
       assert.equal(prop(await mainAsp({ action: "setrobotscore", sessionid: second.sid, robotid: second.robot.robotid }), "err"), "18");
     });
     await stop(game);
+
+    await step("every bot skipped: the server starts as without bots; a mistake in BOT_CONFIG_FILE still stops it", async () => {
+      const path = join(dataDir, "bots-clash.json");
+      writeConfig(path, [steelBot]);
+      const server = await startGame(path);
+      const reply = await requestSession(steelBot.token);
+      assert.deepEqual([reply.status, await reply.text()], [200, "[#err: 0]"]);
+      const sid = prop(await mainAsp({ action: "loginmember", membername: "steel@test", password: "pw" }), "sid");
+      (await playerLobby("_R0steelmarrow9CB2", "10.66.4.1", sid)).ws.close();
+      await stop(server);
+      writeFileSync(path, JSON.stringify([{ ...JSON.parse(readFileSync(configPath, "utf8"))[0], extra: 1 }]));
+      await assert.rejects(startGame(path, { failing: true }), /game server exited: [^]*entry 1: unknown fields/);
+    });
 
     await step("limits: fourteen bots from one address reach the lobby and the relay under per-address caps far below their use; a player's sockets from it still meet the caps; invalid tokens still meet the window", async () => {
       const port = PORT + 50;

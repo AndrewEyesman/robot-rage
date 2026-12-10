@@ -13,8 +13,8 @@ import { tierBot } from "./tiers.mjs";
 
 /**
  * The bot's member and robot in the store, created or updated to its tier's robot and
- * score. Returns { member, robot }, or { problem } when the login or the robot's name
- * belongs to a player.
+ * score. Returns { member, robot }, or { problem } (the store untouched) when the login
+ * belongs to a player, the robot's name to another account, or the account owns another robot.
  */
 export function seedBot(store, { login, robotname, tier = 0, variant = 0, premium = false }) {
   const { propertyList, score } = tierBot(tier, variant, premium);
@@ -25,9 +25,11 @@ export function seedBot(store, { login, robotname, tier = 0, variant = 0, premiu
   if (structure || parsed.pansar > maxArmour(parsed.slots)) throw new Error(`bot robot: ${structure ?? "too much armour"}`);
 
   let member = store.findMember(login);
-  let robot = store.robotByName(robotname);
+  // Every robot by that name in any case or spacing, not just the first one found.
+  const named = store.allRobots().filter((r) => String(r.robotname).trim().toLowerCase() === robotname.toLowerCase());
+  let [robot] = named;
   if (member && member.bot !== true) return { problem: "the bot login belongs to a player" };
-  if (robot && robot.memberId !== member?.id) return { problem: "the bot robot name belongs to another account" };
+  if (named.some((r) => r.memberId !== member?.id)) return { problem: "the bot robot name belongs to another account" };
   if (member && store.robotsOf(member.id).some((other) => other !== robot)) return { problem: "the bot account owns another robot" };
   if (!member) {
     member = store.createMember(login, randomBytes(32).toString("hex"));

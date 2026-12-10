@@ -4,7 +4,9 @@
 // exchanges a token for a bot session (POST /api/bot/session, `exchange`) and then plays
 // as a player does; a bot's login, robot name (its lobby nick, its relay user) and relay
 // address are reserved for that session (`refused`). Bot accounts no longer configured
-// keep their robots, names and scoring rules but get no session.
+// keep their robots, names and scoring rules but get no session. An entry that clashes
+// with the store (a player's login or robot name) is skipped with a warning, so no
+// player can stop the server; mistakes in the file itself still do.
 import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { seedBot } from "./account.mjs";
@@ -30,7 +32,10 @@ export function readBotConfig(path) {
   }
 }
 
-function validate(entries, store) {
+// A skipped entry's relay address: reserved for nobody (players' addresses are never 10.0.x.x).
+const SKIPPED = Object.freeze({});
+
+function validate(entries) {
   if (!Array.isArray(entries)) throw new Error("BOT_CONFIG_FILE must contain an array");
   const seen = new Map(UNIQUE.map((key) => [key, new Set()]));
   for (const [i, entry] of entries.entries()) {
@@ -52,18 +57,14 @@ function validate(entries, store) {
     if (room !== undefined && (typeof room !== "string" || !ROOM_PATTERN.test(room))) invalid("room must be an IRC channel name");
     if (premium !== undefined && typeof premium !== "boolean") invalid("premium must be true or false");
     if (premium && !PREMIUM[tier ?? 0]) invalid(`no premium bot in tier ${tier ?? 0} (only ${Object.keys(PREMIUM).join(", ")})`);
-    const member = store.findMember(login);
-    const robot = store.robotByName(robotName);
-    if (member && member.bot !== true) invalid("login belongs to a player");
-    if (robot && robot.memberId !== member?.id) invalid("robot name belongs to another account");
-    if (member && store.robotsOf(member.id).some((other) => other !== robot)) invalid("bot account owns another robot");
   }
 }
 
 export class BotIdentities {
-  constructor(store, entries = []) {
-    validate(entries, store);
+  constructor(store, entries = [], { log = () => {} } = {}) {
+    validate(entries);
     this.store = store;
+    this.skipped = [];
     this.credentials = [];
     this.byName = new Map();
     this.byAddress = new Map();
@@ -72,23 +73,33 @@ export class BotIdentities {
     this.nextSweep = 0;
     // A tier's bots in config order: variant 0, 1, ... (tiers.mjs); its premium bots apart.
     const perTier = new Map();
-    for (const { login, robotName, address, tokenSha256, tier = 0, room, premium = false } of entries) {
+    for (const [i, { login, robotName, address, tokenSha256, tier = 0, room, premium = false }] of entries.entries()) {
       const key = `${tier}${premium ? "p" : ""}`;
       const variant = perTier.get(key) ?? 0;
       perTier.set(key, variant + 1);
       const { member, robot, problem } = seedBot(store, { login, robotname: robotName, tier, variant, premium });
-      if (problem) throw new Error(problem);
+      if (problem) {
+        // No session, no reserved name; the player's account and robot stay as they are.
+        this.skipped.push({ login, robotName, problem });
+        this.byAddress.set(address, SKIPPED);
+        log(`bots: BOT_CONFIG_FILE entry ${i + 1} (${login}, ${robotName}) skipped: ${problem}`);
+        continue;
+      }
       const identity = { member, robot, address, room, tier, premium, level: tierBot(tier, variant, premium).level };
       this.credentials.push({ identity, digest: Buffer.from(tokenSha256, "hex") });
       this.byAddress.set(address, identity);
       this.byName.set(robotName.toLowerCase(), identity);
     }
     const managedMembers = new Set(Object.values(store.db.members).filter((m) => m.bot === true).map((m) => m.id));
+    const nameOf = (robot) => String(robot.robotname).trim().toLowerCase();
+    const playerNames = new Set(store.allRobots().filter((r) => !managedMembers.has(r.memberId)).map(nameOf));
     for (const robot of store.allRobots()) {
       if (managedMembers.has(robot.memberId)) {
         this.robotIds.add(robot.robotid);
-        // Keep a retired bot's name and scoring rules, without enabling a worker.
-        if (!this.byName.has(robot.robotname.toLowerCase())) this.byName.set(robot.robotname.toLowerCase(), { robot });
+        // Keep a retired bot's name and scoring rules, without enabling a worker; never a
+        // name a player's robot also has.
+        const name = nameOf(robot);
+        if (!this.byName.has(name) && !playerNames.has(name)) this.byName.set(name, { robot });
       }
     }
   }

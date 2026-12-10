@@ -54,7 +54,7 @@ const GAME_FILES = new Set(["badlanguage.txt"]);
 
 const log = createLog();
 const store = new Store(join(DATA_DIR, "db.json"), { botSessionMs: Number(process.env.BOT_SESSION_MS) || undefined });
-const bots = new BotIdentities(store, readBotConfig(process.env.BOT_CONFIG_FILE));
+const bots = new BotIdentities(store, readBotConfig(process.env.BOT_CONFIG_FILE), { log });
 const handleMainAsp = createApi(store, log, {
   adminToken: process.env.ADMIN_TOKEN || "",
   kick: (who) => irc.kick(who) + relay.kick(who),
