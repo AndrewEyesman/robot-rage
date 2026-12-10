@@ -20,18 +20,8 @@ import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } fr
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { NAMES, PREMIUM_NAMES } from "../server/bots/names.mjs";
 import { PREMIUM, TIER_COUNT } from "../server/bots/tiers.mjs";
-
-// Two a tier, in tier order (a tier's first bot is its variant 0), then the premium bots.
-const NAMES = [
-  "RageBot", "Tinkerdent",
-  "Rivetjaw", "Sprocklet",
-  "Clankhorn", "Gritwhirl",
-  "Boltmauler", "Drillvane",
-  "Torquehound", "Ironquill",
-  "Steelmarrow", "Voltgrave",
-];
-const PREMIUM_NAMES = { 4: "Gaussfang", 5: "Arcblight" };
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const { values } = parseArgs({

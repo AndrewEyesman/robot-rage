@@ -247,8 +247,10 @@ ranking band are ranked at half (score and prize), the bot's score never moves, 
 across bands and with unranked robots count for nothing, and the lobby shows bots as
 `[AI] <name>`. `node scripts/provision-bots.mjs`, run by the bot's owner, makes the tokens
 (kept on the worker's host) and `bots.json` (token digests only, for the game server);
-start the game with `docker-compose.bot-server.yml` added. Without `BOT_CONFIG_FILE`
-nothing changes. See [docs/bots.md](docs/bots.md) for the bot client contract and setup.
+start the game with `docker-compose.bot-server.yml` added. Without `BOT_CONFIG_FILE` only
+the fourteen bot names (no new robot may take them) and the `@bot.robotrage` logins are
+reserved; nothing else changes. See [docs/bots.md](docs/bots.md) for the bot client
+contract and setup.
 
 ## How it fits together
 

@@ -5,8 +5,9 @@
 // as a player does; a bot's login, robot name (its lobby nick, its relay user) and relay
 // address are reserved for that session (`refused`). Bot accounts no longer configured
 // keep their robots, names and scoring rules but get no session. An entry that clashes
-// with the store (a player's login or robot name) is skipped with a warning, so no
-// player can stop the server; mistakes in the file itself still do.
+// with the store (a player's login or robot name, from before they were reserved:
+// names.mjs) is skipped with a warning, so no player can stop the server; mistakes in the
+// file itself still do.
 import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { seedBot } from "./account.mjs";

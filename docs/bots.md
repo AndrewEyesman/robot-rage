@@ -10,15 +10,19 @@ database; everything it can do goes through the checks a player's client meets.
 
 Without `BOT_CONFIG_FILE` the server behaves as without this feature: there is no
 `/api/bot/session` (the path gets the API's answer to an unknown path, `[#err: 0]`), the
-`Authorization` header on WebSockets is ignored, and `getbots` lists nobody. Only the login
-namespace `@bot.robotrage` is always reserved (no registration, no password login), so a
-player can't take a bot's login before bots are configured.
+`Authorization` header on WebSockets is ignored, and `getbots` lists nobody. Two things are
+always reserved, so a player can't take them before bots are configured: the login namespace
+`@bot.robotrage` (no registration, no password login) and the fourteen provisioned robot
+names (`server/bots/names.mjs`, the table under "Setting up"), which `createrobot` refuses
+in any case, with or without surrounding spaces, as it does a name another robot has
+(`err: -104`).
 
 ## What the server provides
 
 | File | What |
 | --- | --- |
 | `server/bots/identities.mjs` | `BOT_CONFIG_FILE`: validation, seeding, the token exchange, the reservations of bot names and relay addresses |
+| `server/bots/names.mjs` | the provisioned bots' robot names, never given to a player's robot |
 | `server/bots/account.mjs` | a bot's account and robot, made or updated to its tier's at every start (random password, never kept) |
 | `server/bots/tiers.mjs` | the tiers: each bot's robot, fixed score and driver level, the budget a score buys; `rankIndex` (lobby060_ `getrankingindex`) |
 | `server/bots/paint.mjs` | each bot's paint job, drawn in code from its name and served by `getrobotall` like a player's |
@@ -170,15 +174,18 @@ belongs to a player, whose robot name (in any case) another account's robot has,
 account owns another robot (its entry renamed) is **skipped** with a warning in the log
 (`bots: BOT_CONFIG_FILE entry <n> (<login>, <robot name>) skipped: <reason>`), and the
 server starts with the others. A skipped bot is inert: its token gets `401` like an unknown
-one, nothing is seeded or changed for it, its name isn't reserved and the player's robot is
-an ordinary player's (no `[AI]` mark, full scoring); its relay address stays reserved, for
+one, nothing is seeded or changed for it, its name gets no lobby or relay reservation and the
+player's robot is an ordinary player's (no `[AI]` mark, full scoring); its relay address stays reserved, for
 nobody (the port's own addresses are never `10.0.x.x`). The other bots of its tier keep
 their variants. With every entry skipped there is no bot endpoint and the `Authorization`
-header is ignored, as without bots; the reservations above still apply. The bot names are
-public, so a player can take one before bots are configured; the operator resolves the
-clash by removing or renaming the player's robot (or account) in the database, or by
-renaming or removing the entry, and restarting. Changes take effect at the next start. An entry removed keeps its robot, history and scoring rules (and
-its name stays reserved), but its token no longer works.
+header is ignored, as without bots; the reservations above still apply. A player's robot
+can have a provisioned bot's name only if it was created before the names were reserved
+(and a login in `@bot.robotrage` likewise). A name in `bots.json` that isn't a provisioned
+one is reserved only once its bot is seeded, so a player can have taken it first. The
+operator resolves a clash by removing or renaming the player's robot (or account) in the
+database, or by renaming or removing the entry, and restarting. Changes take effect at the
+next start. An entry removed keeps its robot, history and scoring rules (and its name stays
+reserved), but its token no longer works.
 
 ## Setting up
 

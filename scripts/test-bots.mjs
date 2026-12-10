@@ -3,15 +3,16 @@
 //
 //   1. in-process: the tiers' builds and budgets, the paint jobs, BOT_CONFIG_FILE's
 //      validation and seeding, a bot whose login or name a player owns (skipped, the player
-//      untouched), the session exchange's limits, the provisioning script,
+//      untouched), the bots' names refused to new robots with or without configuration,
+//      the session exchange's limits, the provisioning script,
 //      the ranking rules (half, the bot's fixed score, across bands unranked, an unranked
 //      robot's match a friendly), the actions a bot session may use, getbots and #aibot,
 //      and the Docker image holding every module the server imports;
 //   2. over a real game server: no bot endpoint without configuration; tokens, the
 //      reservations of a bot's login, nick, robot and relay address (each refusal's
 //      reason), the relay's sender checks, the lobby as a bot uses it (ipcode 0000, its
-//      relay address in SMUS_GetIP, an unranked robot's challenge), a player owning a bot's
-//      name (the server starts without that bot), a broken file stopping it, token rotation,
+//      relay address in SMUS_GetIP, an unranked robot's challenge), a player's robot from
+//      before the bots' names were reserved (the server starts without that bot), a broken file stopping it, token rotation,
 //      fourteen bots from one address under tight per-address limits, and a bot
 //      session's fixed lifetime (BOT_SESSION_MS).
 //
@@ -28,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import WebSocket from "ws";
 import { seedBot } from "../server/bots/account.mjs";
 import { BotIdentities } from "../server/bots/identities.mjs";
+import { NAMES, PREMIUM_NAMES } from "../server/bots/names.mjs";
 import { botPaintMap } from "../server/bots/paint.mjs";
 import { ALL_BOTS, ALL_TIERS, budget, creditsPerPoint, moneyLeft, PREMIUM, RANGED, rankIndex, tierBot, TIERS } from "../server/bots/tiers.mjs";
 import { buildMessage, parseEnvelope } from "../server/relay.mjs";
@@ -40,6 +42,7 @@ import { mapProblem, robotDataProblem } from "../server/robotdata.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const only = process.argv[2];
+const RESERVED = [...NAMES, ...Object.values(PREMIUM_NAMES)];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const digest = (token) => createHash("sha256").update(token).digest("hex");
@@ -123,11 +126,10 @@ async function unitChecks() {
   });
 
   await step("paint: every bot gets its own valid paint map, stored at seeding and served in its robot card", async () => {
-    const names = ["RageBot", "Tinkerdent", "Rivetjaw", "Sprocklet", "Clankhorn", "Gritwhirl", "Boltmauler", "Drillvane", "Torquehound", "Ironquill", "Gaussfang", "Steelmarrow", "Voltgrave", "Arcblight"];
     const { store, done } = tempStore();
     const api = createApi(store, () => {}, {});
     const maps = new Set();
-    for (const name of names) {
+    for (const name of RESERVED) {
       const { robot } = seedBot(store, { login: `${name.toLowerCase()}@bot.robotrage`, robotname: name });
       assert.equal(mapProblem(robot.map), undefined, name);
       assert.equal(robot.map.split("\t").length, 2, `${name}: chassis and tower maps`);
@@ -135,7 +137,7 @@ async function unitChecks() {
       assert.ok(api({ action: "getrobotall", robotid: robot.robotid }, { address: "127.0.0.1" }).includes(robot.map), `${name}: served`);
       maps.add(robot.map);
     }
-    assert.equal(maps.size, names.length, "distinct paint jobs");
+    assert.equal(maps.size, RESERVED.length, "distinct paint jobs");
     assert.notEqual(botPaintMap("Tier0v0"), botPaintMap("Tier0v1"), "the fallback follows the name");
     done();
   });
@@ -270,6 +272,24 @@ async function unitChecks() {
     done();
   });
 
+  await step("reserved names: without any bot config createrobot answers a bot's name, in any case or spacing, as a name a player has; a configured bot's other name is taken once seeded", async () => {
+    const { store, done } = tempStore();
+    const call = (fields, bots) => createApi(store, () => {}, { bot: bots })(fields, { address: "127.0.0.1" });
+    const sid = prop(call({ action: "createmember", membername: "human@test", password: "pw" }), "sid");
+    const create = (robotname) => call({ action: "createrobot", sessionid: sid, robotname });
+    assert.equal(prop(create("Human"), "err"), "0");
+    const taken = create("Human");
+    assert.equal(prop(taken, "err"), "-104");
+    for (const name of RESERVED) {
+      for (const variant of [name, name.toUpperCase(), `  ${name.toLowerCase()} `]) assert.equal(create(variant), taken, JSON.stringify(variant));
+    }
+    assert.equal(store.allRobots().length, 1);
+    assert.equal(prop(create("RageBot2"), "err"), "0", "a name that only starts like one");
+    new BotIdentities(store, [{ login: "sparebot@bot.robotrage", robotName: "SpareBot", address: "10.0.1.0", tokenSha256: digest(newToken()) }]);
+    assert.equal(create(" sparebot "), taken, "a configured name outside the list");
+    done();
+  });
+
   await step("provisioning: fourteen bots in bots.json (digests only) and the tokens file; nothing printed or overwritten", async () => {
     const dir = mkdtempSync(join(tmpdir(), "robotrage-bots-"));
     const [configPath, tokensPath] = [join(dir, "game", "bots.json"), join(dir, "worker", "tokens")];
@@ -287,6 +307,7 @@ async function unitChecks() {
     const entries = JSON.parse(readFileSync(configPath, "utf8"));
     const lines = readFileSync(tokensPath, "utf8").trim().split("\n");
     assert.equal(entries.length, 14);
+    assert.deepEqual(entries.map((e) => e.robotName), RESERVED, "the provisioned names are the reserved ones");
     assert.deepEqual(entries.map((e) => `${e.tier}${e.premium ? "p" : ""}`), ["0", "0", "1", "1", "2", "2", "3", "3", "4", "4", "5", "5", "4p", "5p"]);
     assert.deepEqual(entries.slice(12).map((e) => [e.robotName, e.address, e.premium]), [["Gaussfang", "10.0.12.0", true], ["Arcblight", "10.0.13.0", true]]);
     assert.deepEqual(entries[0], { login: "ragebot@bot.robotrage", robotName: "RageBot", address: "10.0.0.0", tier: 0, tokenSha256: digest(lines[0]) });
@@ -636,6 +657,11 @@ async function serverChecks() {
 
     let pro;
     let steel;
+    // A robot from before the bots' names were reserved: tier 5's first bot's, another case.
+    const old = new Store(join(dataDir, "db.json"));
+    const oldRobot = old.createRobot(old.createMember("steel@test", "pw").id, "steelmarrow");
+    clearTimeout(old.saveTimer);
+    writeFileSync(old.path, JSON.stringify(old.db));
     let game = await startGame("");
     await step("no BOT_CONFIG_FILE: no bot endpoint (the API's answer to an unknown path), the Authorization header ignored, players as before", async () => {
       const reply = await requestSession(rageBot.token);
@@ -647,9 +673,10 @@ async function serverChecks() {
       pro = await playerAccount("pro@test", "Pro");
       assert.equal(prop(await mainAsp({ action: "getbots" }), "err"), "0");
       assert.ok(!(await mainAsp({ action: "getrobotall", robotid: pro.robotid })).includes("aibot"));
-      // Before bots are configured, a player takes the name of tier 5's first bot (another case).
-      steel = await playerAccount("steel@test", "steelmarrow");
+      assert.equal(prop(await mainAsp({ action: "createrobot", sessionid: pro.sid, robotname: " rageBOT " }), "err"), "-104", "a bot's name, without bots");
+      steel = { robotid: oldRobot.robotid };
       steel.card = await mainAsp({ action: "getrobotall", robotid: steel.robotid });
+      assert.equal(prop(steel.card, "err"), "0");
     });
     await stop(game);
     writeConfig();
