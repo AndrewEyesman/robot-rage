@@ -11,3 +11,4 @@
 !port/web/
 port/web/node_modules/
 port/web/dist/
+deploy/bot-secrets/

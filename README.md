@@ -97,6 +97,7 @@ APP_DIR=port/web/dist PORT=8080 npm start
 | `DATA_DIR` | where `db.json` lives (default `data`; `/data` in the image) |
 | `PORT`, `ICE_SERVERS`, `ADMIN_TOKEN` | as above |
 | `TRUST_PROXY=cloudflare` | take the client's address from `CF-Connecting-IP`: only behind the tunnel |
+| `BOT_CONFIG_FILE` | optional: the bots an external bot worker plays ([docs/bots.md](docs/bots.md)) |
 
 The bundle (`/app/`, hashed) is cached for a year, the assets for a day (each movie's
 `index.json` is revalidated on every load), the page and the API not at all; text, fonts
@@ -234,6 +235,21 @@ session. The port sends both (`gameFixes.ircAuth` and `gameFixes.mapSession` in
 `port/web/src/movies/fixes.ts`). Without them, a session sent is still checked against the
 robot, and a lobby nick without one, or a session-less paint map from the address its
 robot's owner last used (within 30 minutes), is taken.
+
+## Bots
+
+Optional AI opponents: fourteen bots, two for each of the lobby's six ranks and a premium
+one in the top two, defined by the game server (`server/bots/`: their accounts, robots,
+fixed scores, driver levels and paint jobs) and played by an external bot worker that
+connects like a player, with a token per bot exchanged for a bot session
+(`POST /api/bot/session`). The worker isn't part of this repository. Bot matches are
+practice: friendlies with no score, credits or wins and losses. Bots aren't on the
+highscore, and the lobby shows them as `[AI] <name>`. `node scripts/provision-bots.mjs`,
+run by the bot's owner, makes the tokens (kept on the worker's host) and `bots.json` (token digests only, for the game server);
+start the game with `docker-compose.bot-server.yml` added. Without `BOT_CONFIG_FILE` only
+the fourteen bot names (no new robot may take them) and the `@bot.robotrage` logins are
+reserved; nothing else changes. See [docs/bots.md](docs/bots.md) for the bot client
+contract and setup.
 
 ## How it fits together
 

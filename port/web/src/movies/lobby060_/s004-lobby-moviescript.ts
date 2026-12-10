@@ -14,7 +14,7 @@ import { FormatUserName, getUserIpCode } from '../robotwars/s004-new-init';
 import { isBehindRouter } from '../robotwars/s005-changes';
 import { getMyIP } from '../robotwars/s034-get-my-ip';
 import { getranking } from '../robotwars/s240-getranking';
-import { gameFixes } from '../fixes';
+import { gameFixes, listName } from '../fixes';
 import { myPreset, presetById } from '../presets';
 import { eq, setMU } from './util';
 
@@ -189,7 +189,7 @@ export function getOnlineRobotId(_me: unknown, who: LValue): LPropList | undefin
   let opdata: LPropList | undefined;
   for (let i = 1; i <= tempList.count; i++) {
     const u = tempList.getAt(i);
-    if (eq(item(lingoString(dot(u, 'displayName')), 1), who)) {
+    if (eq(listName(item(lingoString(dot(u, 'displayName')), 1)), who)) {
       opdata = new LPropList();
       opdata.addProp(sym('robotname'), FormatUserName(lingoString(dot(u, 'name'))));
       opdata.addProp(sym('ircrobotname'), dot(u, 'name'));
@@ -253,10 +253,16 @@ export function ReplaceWord(txt: LValue, src?: LValue, dst?: LValue): string {
 /**
  * Whether a match with this robot plays for points and credits (#rankgame), and the
  * card's sentence saying so. `tPreset`: the other robot's #preset; an unranked robot on
- * either side (movies/presets.ts) never plays a ranked match.
+ * either side (movies/presets.ts) never plays a ranked match. `tBot`: the other robot is
+ * a bot (movies/fixes.ts isBotReply), which is only for practice (server/results.mjs).
  */
-export function getRankClass(tScore: LValue, tPreset?: LValue): string {
+export function getRankClass(tScore: LValue, tPreset?: LValue, tBot = false): string {
   const gl = G.gLobbydata as LPropList;
+  if (tBot) {
+    gl.setaProp(sym('presetgame'), 0);
+    gl.setaProp(sym('rankgame'), 0);
+    return 'This robot is a bot. You will only fight for glory.';
+  }
   // Whatever ?quirks says: the server decides the same (results.mjs).
   const theirs = presetById(tPreset);
   const mine = myPreset();

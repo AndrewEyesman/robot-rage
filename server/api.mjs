@@ -28,6 +28,11 @@
 // Abuse reports (the arena's report button, reportabuse): kept with a copy of the
 // latest match between the two robots, voids included (results.mjs), and the match's
 // chat, for a moderator (moderation.mjs); never decided on automatically.
+//
+// Bots (bots/identities.mjs, `bot`; docs/bots.md): server-defined robots played by an
+// external worker with a bot session, which may use only BOT_ACTIONS. Bots are for
+// practice: every match with one is a friendly (results.mjs), with no score, stats or
+// prize; a bot's score is its tier's (bots/tiers.mjs), and bots aren't on the highscore.
 
 import { createHash } from "node:crypto";
 import { toLingo, raw, parseLingo, LingoPropList } from "./lingo.mjs";
@@ -38,6 +43,8 @@ import { mapProblem, memberProblem, robotDataProblem, robotNameProblem } from ".
 import { redact, redactReply } from "./logs.mjs";
 import { abuseReports, accountRecord } from "./moderation.mjs";
 import { isUnranked, nickRankProblem, offeredPreset, presetById, presetPropertyList, worthOf } from "./presets.mjs";
+import { isBotLogin } from "./bots/identities.mjs";
+import { isReservedBotName } from "./bots/names.mjs";
 
 const MAX_ROBOTS = 5;
 const MAP_SAVE_WINDOW_MS = 30 * 60_000; // a session-less paint map save must follow its owner's own request this closely
@@ -65,8 +72,11 @@ export function robotChecksum(propertyList, friendslist, gameStats) {
  * this machine (handleMainAsp's `trusted`); unset (the default), there are none.
  * `kick({ names, address })`: closes the lobby and relay sockets of these robots
  * (lowercased names) or from this address (index.mjs); returns how many.
+ * `bot`: the bots (bots/identities.mjs BotIdentities): isBot(robotid), and
+ * refused(name, member, address) for the lobby and the relay.
  */
-export function createApi(store, log, { adminToken = "", limits = LIMITS, kick = () => 0 } = {}) {
+export function createApi(store, log, { adminToken = "", limits = LIMITS, kick = () => 0, bot = {} } = {}) {
+  const isBot = (id) => !!bot.isBot?.(Number(id));
   const apiPerMinute = new Window(limits.apiPerMinute, 60_000);
   const accountsPerDay = new Window(limits.accountsPerDay, 24 * 60 * 60_000);
   const lockout = (fails) => new Lockout({ fails, lockMs: limits.loginLockMs, maxMs: limits.loginLockMaxMs, forgetMs: limits.loginForgetMs });
@@ -81,6 +91,7 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
     reportWindowMs: limits.reportWindowMs,
     walkoverMs: limits.walkoverMs,
     rankedPerPairPerDay: limits.rankedPerPairPerDay,
+    isBot,
     onRound(winner, own, opponent) {
       if (winner === own.robotid) recordWin(own, opponent);
       else if (winner === opponent.robotid) recordWin(opponent, own);
@@ -152,7 +163,7 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
     createmember(p, member, { address }) {
       const name = (p.membername || "").trim();
       const password = p.password || "";
-      if (memberProblem(name, password)) return { err: -1 };
+      if (memberProblem(name, password) || isBotLogin(name)) return { err: -1 };
       if (store.findMember(name)) return { err: -103 };
       if (!accountsPerDay.allows(address)) {
         log(`limit: account creation from ${address}`);
@@ -172,7 +183,7 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
         return TOO_MANY;
       }
       const found = name && store.findMember(name);
-      if (!found || !store.checkPassword(found, p.password || "")) {
+      if (!found || found.bot === true || !store.checkPassword(found, p.password || "")) {
         if (name) loginByAccount.fail(name);
         loginByAddress.fail(address);
         return { err: -1 };
@@ -212,7 +223,7 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
       const robotname = (p.robotname || "").trim();
       const preset = p.preset ? offeredPreset(p.preset) : undefined;
       if (robotNameProblem(robotname) || (p.preset && !preset)) return { err: -1 };
-      if (store.robotByName(robotname)) return { err: -104 };
+      if (isReservedBotName(robotname) || store.robotByName(robotname)) return { err: -104 };
       if (store.robotsOf(member.id).length >= MAX_ROBOTS) return { err: -105 };
       const robot = store.createRobot(member.id, robotname);
       if (preset) {
@@ -272,7 +283,14 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
         propertyList: raw(robot.propertyList || "[]"),
         GameStats: raw(gameStatsOf(robot)),
         map: robot.map ?? "",
+        // A bot's card (the port's lobby): "Type: AI BOT".
+        ...(isBot(robot.robotid) ? { aibot: 1 } : {}),
       };
+    },
+
+    // The configured bots' robot names, for the port's lobby: "[AI]" labels, challenge texts.
+    getbots() {
+      return { err: 0, names: bot.names?.() ?? [] };
     },
 
     // Plain text, not a property list: the client splits it on TAB.
@@ -333,7 +351,7 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
     setrobotmap(p, member, { address }) {
       const robot = member ? ownRobot(p, member) : store.robot(p.robotid);
       if (!robot || (!member && String(p.robotname ?? "").toLowerCase() !== robot.robotname.toLowerCase())) return { err: -1 };
-      if (!member && limits.mapRequireSession) {
+      if (!member && (limits.mapRequireSession || isBot(robot.robotid))) {
         log(`paint map of ${robot.robotname} refused: no session`);
         return { err: -1 };
       }
@@ -372,7 +390,10 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
       if (!(description instanceof LingoPropList)) return { err: 0 };
       const host = store.robot(description.get("server"));
       const guest = store.robot(description.get("client"));
-      results.start(host, guest, !!member && host?.memberId === member.id);
+      const authenticated = !!member && host?.memberId === member.id;
+      // A bot's match starts only with its own bot session (a bot session starts no one else's).
+      if ((member?.bot || isBot(host?.robotid)) && !authenticated) return { err: -1 };
+      results.start(host, guest, authenticated);
       return { err: 0 };
     },
 
@@ -454,8 +475,8 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
     // The top HISCORE_SIZE robots that have finished a match or have a score; the
     // garage's Highscore page scrolls through however many come.
     gethiscore() {
-      // Unranked robots (presets.mjs) are never on it.
-      const played = (r) => !isUnranked(r) && ((r.score ?? DEFAULT_SCORE) > 0 || Object.values(r.stats ?? {}).some((n) => n > 0));
+      // Unranked robots (presets.mjs) and bots are never on it.
+      const played = (r) => !isUnranked(r) && !isBot(r.robotid) && ((r.score ?? DEFAULT_SCORE) > 0 || Object.values(r.stats ?? {}).some((n) => n > 0));
       const hiscore = store
         .allRobots()
         .filter(played)
@@ -591,7 +612,7 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
   }
 
   // Actions that can be called without a session.
-  const PUBLIC = new Set(["createmember", "loginmember", "PingPayMember", "getrobotall", "setrwgames", "setrobotmap", "setrobotmapNew", ...ADMIN]);
+  const PUBLIC = new Set(["createmember", "loginmember", "PingPayMember", "getrobotall", "getbots", "setrwgames", "setrobotmap", "setrobotmapNew", ...ADMIN]);
 
   /** A session's member, unless the session has expired or its account is banned (then it ends). */
   function sessionMember(sid) {
@@ -638,6 +659,11 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
     } else if (params.sessionid) {
       member = sessionMember(params.sessionid);
     }
+    // A bot session may play, nothing else (no garage, no shop, no account changes).
+    if (member?.bot && !BOT_ACTIONS.has(action)) {
+      log(`main.asp ${action} refused: a bot session (${address})`);
+      return toLingo({ err: -1 });
+    }
     if (member) lastSeen.set(member.id, { address, at: Date.now() });
     const reply = handler(params, member, { address });
     if (reply === TOO_MANY) return reply;
@@ -650,9 +676,10 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
    * For the lobby: a reason to refuse a nick (by its robot's name) with this PASS, or
    * undefined. A PASS that is a live session (the port's lobby, gameFixes.ircAuth) must
    * be the robot's owner's; any other (the original sends an empty PASS, so do old clients
-   * and tools) passes unless IRC_REQUIRE_SESSION.
+   * and tools) passes unless IRC_REQUIRE_SESSION. `rankChar`: the nick's rank character;
+   * `address`: the relay address the connection gives (a bot's must be its own).
    */
-  function ircRefused(name, pass, rankChar) {
+  function ircRefused(name, pass, { rankChar, address } = {}) {
     if (robotBan(name)) return "banned";
     // The nick's rank character: an unranked robot's preset letter, a ranked robot's digit (presets.mjs).
     const named = store.robotByName(String(name ?? "").trim());
@@ -661,6 +688,8 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
       if (problem) return problem;
     }
     const member = pass ? sessionMember(String(pass)) : undefined;
+    const refused = bot.refused?.(name, member, address);
+    if (refused) return refused;
     if (!member) return limits.ircRequireSession ? "Session required" : undefined;
     const robot = store.robotByName(String(name ?? "").trim());
     return robot && robot.memberId === member.id ? undefined : "Not your robot";
@@ -682,7 +711,8 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
 
   return Object.assign(handleMainAsp, {
     /** For the relay: a reason to refuse this robot (a banned account's), or undefined. */
-    robotRefused: (name) => (robotBan(name) ? "banned" : undefined),
+    // `sid`, `address`: a bot's robot only with its bot session, at its relay address (bots/identities.mjs).
+    robotRefused: (name, sid, address) => (robotBan(name) ? "banned" : bot.refused?.(name, sid ? sessionMember(String(sid)) : undefined, address)),
     ircRefused,
     sessionOwnsRobot,
     playerLeft,
@@ -690,4 +720,7 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
 }
 
 const ADMIN = new Set(["admingrant", "adminkick", "adminban", "adminunban", "adminbans", "adminrecord", "adminreports"]);
+// What a bot session may do: look at robots, start matches it hosts, report rounds (answered
+// and ignored: results.mjs), log out.
+const BOT_ACTIONS = new Set(["getrobotall", "getbots", "setrwgames", "setrobotscore", "logoutmember"]);
 const TOO_MANY = Object.freeze({ status: 429, body: "Too many requests; try again later.\n" });

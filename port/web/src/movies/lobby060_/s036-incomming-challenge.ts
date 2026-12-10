@@ -5,7 +5,7 @@
 import { Behavior, G, cursor, dot, member, pass, rollover, sendAllSprites, sendSprite, sprite, the } from '../../director';
 import { EMPTY, LList, itemDelimiter, setItemDelimiter, sym, voidp, lingoString, type LSymbol, type LValue } from '../../lingo';
 import { FormatUserName, getUserIpCode } from '../robotwars/s004-new-init';
-import { challengerData, gameFixes } from '../fixes';
+import { challengerData, gameFixes, isBotName } from '../fixes';
 import { DeclineChallenge, ReplaceWord } from './s004-lobby-moviescript';
 import { eq, setWordsBold } from './util';
 import { myPreset, presetOfNick } from '../presets';
@@ -68,7 +68,9 @@ export class IncommingChallenge extends Behavior {
       // An unranked robot on either side (movies/presets.ts): the challenger's preset is in its nick.
       const theirs = presetOfNick(dot(first, 'ircrobotname'));
       const mine = myPreset();
-      if (theirs && mine && theirs.id === mine.id) sx = `Unranked ${theirs.name} robot, like yours. Wins and losses are recorded.`;
+      // A bot's match is practice (docs/bots.md), as its card says (getRankClass).
+      if (isBotName(namestring)) sx = 'This robot is a bot. You will only fight for glory.';
+      else if (theirs && mine && theirs.id === mine.id) sx = `Unranked ${theirs.name} robot, like yours. Wins and losses are recorded.`;
       else if (theirs) sx = `Unranked ${theirs.name} robot. You will only fight for glory.`;
       else if (mine) sx = 'Your robot is unranked. You will only fight for glory.';
       else if (voidp(rank)) sx = EMPTY;

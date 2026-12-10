@@ -117,9 +117,17 @@
 //   plays for points or credits and isn't on the highscore. The lobby marks unranked
 //   robots (a circled cross in the room's list; the preset on the robot's card and in a
 //   challenge), and a match with one is never ranked.
+// - Bots marked as bots (#101; docs/bots.md): the user list shows a bot
+//   as "[AI] <name>" and its robot card says "Type: AI BOT" where players' say
+//   "Connection: ..." (its relay ping says nothing about a player's own connection). The
+//   server names the bots (getbots, once per page; getrobotall's #aibot for the card).
+//   A match with a bot is practice, as the server plays it: the card and a bot's
+//   challenge say so, and getRankClass sets no #rankgame. An unranked
+//   robot's mark and card line are unchanged (a bot's robot is never unranked).
 
 import { G, TextualMember, dot, member, netDone, netError, netTextResult, player, setRelaySession } from '../director';
-import { LPropList, lingoString, sym, value, type LValue } from '../lingo';
+import { LList, LPropList, lingoString, sym, value, type LValue } from '../lingo';
+import { latin1Text } from '../director/net';
 import { rocket_encrypt } from './robotwars/s072-rocket-encrypt';
 import { emptyRobotProplist } from './robotwars/s011-purl';
 import { onSettingChange, setting } from '../settings';
@@ -275,3 +283,30 @@ export function challengerData(ircrobotname: LValue, robotname: LValue, ipcode: 
     [sym('ipcode'), ipcode],
   ]);
 }
+
+let botNames: Set<string> | undefined;
+
+/** Whether a robot is a bot, by name (the server's getbots, fetched once per page; again after a failure). */
+export function isBotName(name: string): boolean {
+  if (!botNames) {
+    const names = (botNames = new Set());
+    fetch(`${location.origin}/api/main.asp`, { method: 'POST', body: new URLSearchParams({ action: 'getbots' }) })
+      .then((r) => latin1Text(r))
+      .then((text) => {
+        const reply = value(text);
+        const list = reply instanceof LPropList ? reply.getaProp(sym('names')) : undefined;
+        for (const n of list instanceof LList ? list.items : []) names.add(lingoString(n).toLowerCase());
+        if (names.size && G.gRoom) Object.assign(G.gRoom as object, { pForceUpdate: 1, pRefreshTime: 0 });
+      })
+      .catch(() => {
+        if (botNames === names) botNames = undefined;
+      });
+  }
+  return botNames.has(name.toLowerCase());
+}
+
+/** A player's name as the user list shows it, "[AI] " first for a bot. */
+export const listName = (name: string) => (isBotName(name) ? '[AI] ' + name : name);
+
+/** Whether a getrobotall reply is a bot's (#aibot, sent only by a server with bots). */
+export const isBotReply = (reply: LValue) => reply instanceof LPropList && reply.getaProp(sym('aibot')) === 1;

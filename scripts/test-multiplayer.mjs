@@ -9,7 +9,8 @@
 //
 //   node scripts/test-multiplayer.mjs
 //
-// Starts its own servers on free ports with throwaway DATA_DIRs.
+// Starts its own servers on free ports with throwaway DATA_DIRs, without bots
+// (scripts/test-bots.mjs checks them).
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -42,7 +43,7 @@ async function waitFor(check, what, timeout = 2000) {
 
 function startServer(dataDir, port = PORT, env = {}) {
   const child = spawn(process.execPath, [join(ROOT, "server/index.mjs")], {
-    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, ICE_SERVERS: "stun:stun.test.invalid:3478, stun:other.test.invalid", ADMIN_TOKEN, ...env },
+    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, ICE_SERVERS: "stun:stun.test.invalid:3478, stun:other.test.invalid", ADMIN_TOKEN, BOT_CONFIG_FILE: "", ...env },
     stdio: ["ignore", "pipe", "inherit"],
   });
   let output = "";

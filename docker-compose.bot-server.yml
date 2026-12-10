@@ -1,0 +1,12 @@
+# Optional, with docker-compose.yml: the bots an external bot worker plays (docs/bots.md).
+# Only bots.json (token digests, no tokens) is needed here.
+services:
+  robotrage:
+    environment:
+      BOT_CONFIG_FILE: /run/secrets/bot_config
+    secrets:
+      - bot_config
+
+secrets:
+  bot_config:
+    file: "${BOT_CONFIG_PATH:-./deploy/bot-secrets/game/bots.json}"

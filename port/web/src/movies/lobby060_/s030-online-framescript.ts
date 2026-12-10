@@ -16,7 +16,7 @@ import {
   DeclineChallenge, DisconnectFromSMUS, PingP2P, pingConnectionOpen, ReplaceWord, SendchallengeSMUS, SetRobotPing, changeroom, connectP2P,
   getRankClass, getrankingindex, lobbyConnectionLost, lobbyLostReport,
 } from './s004-lobby-moviescript';
-import { gameFixes, withRobotDefaults } from '../fixes';
+import { gameFixes, isBotReply, withRobotDefaults } from '../fixes';
 import { presetById } from '../presets';
 import { eq, lobbyReentry, setMU } from './util';
 
@@ -487,7 +487,9 @@ export class OnlineFramescript extends Behavior {
     s = ReplaceWord(s, '<win>', dot(temp_list, 'GameStats', 'Win'));
     s = ReplaceWord(s, '<lose>', dot(temp_list, 'GameStats', 'lose'));
     s = ReplaceWord(s, '<draw>', dot(temp_list, 'GameStats', 'draw'));
-    s = ReplaceWord(s, '<rankclass>', getRankClass(dot(temp_list, 'score'), dot(temp_list, 'preset')));
+    s = ReplaceWord(s, '<rankclass>', getRankClass(dot(temp_list, 'score'), dot(temp_list, 'preset'), isBotReply(temp_list)));
+    // A bot's card says so in place of its connection (docs/bots.md).
+    if (isBotReply(temp_list)) s = s.replace(/Connection:(\s*)<connection> \(<ping>\)/, 'Type:$1AI BOT');
     s = ReplaceWord(s, '<ping>', dot(G.gRobotData, 'ping'));
     s = ReplaceWord(s, '<connection>', this.getPingText(dot(G.gRobotData, 'ping')));
     if (preset) s = withPresetLine(s, preset.name);

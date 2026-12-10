@@ -145,9 +145,10 @@ function takeFrames(state, chunk, max = 0) {
 const sameName = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 
 export class Relay {
-  constructor({ log, iceServers = [], limits = LIMITS, onLeave = () => {} }) {
+  constructor({ log, iceServers = [], limits = LIMITS, onLeave = () => {}, protectedName = () => false }) {
     this.log = log;
     this.onLeave = onLeave;
+    this.protectedName = protectedName;
     this.iceServers = iceServers;
     this.limits = limits;
     this.hosts = new Map(); // address -> { ws, user, peers: Map<lowercased userID, peer> }
@@ -245,7 +246,7 @@ export class Relay {
   listen(ws, { addr, user, sid }, { clientAddress = "", admit = () => undefined, authenticate = () => false } = {}) {
     if (!addr || !user) return ws.close(1008, "addr and user required");
     ws.clientAddress = clientAddress;
-    const refused = admit(user);
+    const refused = admit(user, sid, addr);
     if (refused) return ws.close(1008, refused);
     const authenticated = !!sid && authenticate(sid, user);
     const previous = this.hosts.get(addr);
@@ -273,6 +274,10 @@ export class Relay {
         } catch {
           continue;
         }
+        const recipients = this.recipientsOf(host, env.recipients);
+        if (!sameName(env.sender, user) && (this.protectedName(env.sender) || this.protectedName(user) || recipients.some((peer) => this.protectedName(peer.name)))) {
+          return ws.close(1008, "wrong sender");
+        }
         if (env.recipients.length === 1 && env.recipients[0] === "System") {
           if (env.subject === "BreakConnection") {
             const peer = host.peers.get(this.contentString(env.content)?.toLowerCase());
@@ -280,7 +285,7 @@ export class Relay {
           }
           continue;
         }
-        for (const peer of this.recipientsOf(host, env.recipients)) this.forward(peer.ws, frame);
+        for (const peer of recipients) this.forward(peer.ws, frame);
       }
     });
     ws.on("close", () => {
@@ -346,7 +351,7 @@ export class Relay {
         }
         if (!peer) {
           // First frame is the Logon; its sender is the peer's userID.
-          const refused = admit(env.sender);
+          const refused = admit(env.sender, sid);
           if (refused) return ws.close(1008, refused);
           const { relayPeersPerHost } = this.limits;
           if (relayPeersPerHost && host.peers.size >= relayPeersPerHost && !host.peers.has(env.sender.toLowerCase())) {
@@ -365,6 +370,9 @@ export class Relay {
           this.log(`relay: ${peer.name} connected to ${host.user}`);
           this.notify(host.ws, { subject: "WaitForNetConnection", sender: peer.name, recipient: host.user });
           if (env.subject === "Logon") continue;
+        }
+        if (!sameName(env.sender, peer.name) && (this.protectedName(env.sender) || this.protectedName(peer.name) || this.protectedName(host.user))) {
+          return ws.close(1008, "wrong sender");
         }
         this.forward(host.ws, frame);
       }

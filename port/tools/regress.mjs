@@ -1911,7 +1911,8 @@ async function startFixture() {
   // ICE_SERVERS empty: direct matches between the suite's tabs use host candidates, no outside STUN server.
   // ADMIN_TOKEN: the admin grant, for checks that need credits (garage-super-credits).
   // IRC_REQUIRE_SESSION, MAP_REQUIRE_SESSION: as hosted (docker-compose.yml), so the lobby and garage checks run that way.
-  const env = { ...process.env, PORT: String(SERVER_PORT), DATA_DIR: join(dir, 'data'), PUBLIC_DIR: join(dir, 'public'), ICE_SERVERS: '', ADMIN_TOKEN, IRC_REQUIRE_SESSION: '1', MAP_REQUIRE_SESSION: '1' };
+  // No bots (BOT_CONFIG_FILE, docs/bots.md): the lobby's screens and user counts stay as approved.
+  const env = { ...process.env, PORT: String(SERVER_PORT), DATA_DIR: join(dir, 'data'), PUBLIC_DIR: join(dir, 'public'), ICE_SERVERS: '', ADMIN_TOKEN, IRC_REQUIRE_SESSION: '1', MAP_REQUIRE_SESSION: '1', BOT_CONFIG_FILE: '' };
   children.push(spawn('node', ['server/index.mjs'], { cwd: ROOT, env, stdio: 'ignore' }));
   await waitFor(`http://127.0.0.1:${SERVER_PORT}/game/main.ini`);
   children.push(

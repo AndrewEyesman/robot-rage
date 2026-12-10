@@ -46,6 +46,11 @@
 // counted over confirmed rounds only. A robot's matches are settled when its
 // owner next loads or saves the robot (after its last unconfirmed report has had
 // time to be confirmed); the prize becomes a pending credit (economy).
+//
+// Bots (bots/identities.mjs, `isBot`; docs/bots.md) are for practice: every match with
+// one is a friendly, like a match with an unranked robot. Nothing about it counts (no
+// score, stats or prize, no void), whatever either side reports, so nothing a bot
+// worker reports can change a player's account.
 
 import { isUnranked } from "./presets.mjs";
 
@@ -62,9 +67,10 @@ export const PRIZE_PER_ROUND = 10;
 /**
  * `onRound(winner, own, opponent)`: a ranked round counted (robots); `onRecord`: the
  * same for a round between two robots of one preset (wins and losses only). `robot(id)`: a
- * robot by id. `reportWindowMs`, `walkoverMs`, `rankedPerPairPerDay` (0: no limit): limits.mjs.
+ * robot by id. `isBot(robotid)`: whether a robot is a bot's. `reportWindowMs`, `walkoverMs`,
+ * `rankedPerPairPerDay` (0: no limit): limits.mjs.
  */
-export function createResults(store, log, { onRound, onRecord = () => {}, robot = (id) => store.robot(id), reportWindowMs = REPORT_WINDOW_MS, walkoverMs = WALKOVER_MS, rankedPerPairPerDay = 0 }) {
+export function createResults(store, log, { onRound, onRecord = () => {}, robot = (id) => store.robot(id), isBot = () => false, reportWindowMs = REPORT_WINDOW_MS, walkoverMs = WALKOVER_MS, rankedPerPairPerDay = 0 }) {
   const REPORT_WINDOW_MS = reportWindowMs;
   const WALKOVER_MS = walkoverMs;
   // A lone claim is void once it can be neither confirmed nor a walkover.
@@ -119,8 +125,9 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
     const overLimit = rankedPerPairPerDay > 0 && today >= rankedPerPairPerDay;
     const unrankedRobot = isUnranked(host) || isUnranked(guest);
     const samePreset = isUnranked(host) && host.preset === guest.preset && !overLimit;
-    const friendly = unrankedRobot && !samePreset;
-    const unranked = unrankedRobot || overLimit;
+    const bot = isBot(host.robotid) || isBot(guest.robotid);
+    const friendly = bot || (unrankedRobot && !samePreset);
+    const unranked = bot || unrankedRobot || overLimit;
     const m = {
       id,
       host: host.robotid,
@@ -132,6 +139,7 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
       unranked,
       ...(samePreset ? { samePreset: true } : {}),
       ...(friendly ? { friendly: true } : {}),
+      ...(bot ? { bot: true } : {}),
       rounds: 0,
       tally: { [host.robotid]: { won: 0, lost: 0, draw: 0 }, [guest.robotid]: { won: 0, lost: 0, draw: 0 } },
       pending: {},
@@ -139,7 +147,7 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
     };
     matches()[id] = m;
     store.save();
-    log("match started", id, host.robotname, "vs", guest.robotname, authenticated ? "" : "(no session)", unrankedRobot ? "(unranked robot)" : unranked ? `(unranked: ${today} ranked matches between these accounts today)` : "");
+    log("match started", id, host.robotname, "vs", guest.robotname, authenticated ? "" : "(no session)", bot ? "(a bot: practice)" : unrankedRobot ? "(unranked robot)" : unranked ? `(unranked: ${today} ranked matches between these accounts today)` : "");
     return m;
   }
 
@@ -252,7 +260,7 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
       return "nomatch";
     }
     if (m.friendly) {
-      log("result ignored: a friendly with an unranked robot", own.robotname, "vs", opponent.robotname);
+      log(`result ignored: a friendly with ${m.bot ? "a bot" : "an unranked robot"}`, own.robotname, "vs", opponent.robotname);
       return "friendly";
     }
     resolve(m, now);
