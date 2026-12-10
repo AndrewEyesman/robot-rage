@@ -19,16 +19,19 @@ export class ChatBut extends Behavior {
     this.sp = this.spriteNum;
     G.gAbuse = 0;
 
-    // The score uses a bitmap with a baked-in CHAT label. Draw the cast's text label
-    // separately so this can use the same button art as LOBBY and PLAY AGAIN.
+    // The score uses a bitmap with a baked-in CHAT label. Draw it as SURRENDER and
+    // OFFER DRAW are drawn instead: the plain button art with the cast's text label on
+    // it (member 188, unused in the score), at the same place and in the same colours.
     const button = sprite(this.sp);
     puppetSprite(CHAT_LABEL_SPRITE, 1);
     const label = sprite(CHAT_LABEL_SPRITE);
     label.member = member(188, 1);
     label.ink = INK.backgroundTransparent;
     this.setMember(eq(G.gCHat, 0) ? 'D' : '');
+    // Their labels start in the score's colour, before any hover.
+    if (!eq(G.gCHat, 0)) label.color = rgbColor(204, 204, 0);
     label.locH = button.bounds.left + 11;
-    label.locV = button.bounds.top + 5; // as SURRENDER sits on its button
+    label.locV = button.bounds.top + 5;
     this.pState = sym('idle');
   }
 
@@ -47,6 +50,7 @@ export class ChatBut extends Behavior {
 
   mouseEnter() {
     if (chatOn()) {
+      this.setMember('');
       cursor(280);
     }
   }
@@ -74,8 +78,9 @@ export class ChatBut extends Behavior {
   }
 
   setMember(n: string) {
+    // As robotwars s052 (the other buttons): pressed 128, otherwise 196.
     sprite(this.sp).member = 'button' + n;
-    const shade = n === 'D' ? 128 : 204;
+    const shade = n === 'D' ? 128 : 196;
     sprite(CHAT_LABEL_SPRITE).color = rgbColor(shade, shade, 0);
   }
 
