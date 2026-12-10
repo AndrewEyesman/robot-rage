@@ -541,6 +541,9 @@ async function serverChecks() {
       assert.deepEqual(await (await requestSession(newToken())).json(), { error: "Session refused" });
       assert.equal((await requestSession(rageBot.token, { method: "GET" })).status, 405);
       assert.equal((await requestSession(rageBot.token, { body: "x=1" })).status, 400);
+      // An empty body sent chunked, as the Cloudflare tunnel forwards one: taken.
+      const chunked = await fetch(`${HTTP}/api/bot/session`, { method: "POST", headers: { Authorization: `Bearer ${spareBot.token}` }, body: new ReadableStream({ start: (c) => c.close() }), duplex: "half" });
+      assert.equal(chunked.status, 200);
       assert.equal((await requestSession(rageBot.token, { query: "?a=1" })).status, 400);
       original = await exchange(rageBot);
       second = await exchange(spareBot);

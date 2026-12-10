@@ -220,9 +220,9 @@ const server = createServer(async (req, res) => {
       // A bot worker's token for a bot session (bots/identities.mjs); only with bots configured.
       if (name === "bot/session" && bots.enabled) {
         if (req.method !== "POST") return send(res, 405, "POST only");
-        if (url.search || req.headers["transfer-encoding"] || Number(req.headers["content-length"] || 0) !== 0) {
-          return send(res, 400, "Empty request required");
-        }
+        // An empty body, however it comes: a proxy (the Cloudflare tunnel) may send one chunked.
+        const empty = !url.search && (await readBody(req, 64).catch(() => "x")) === "";
+        if (!empty) return send(res, 400, "Empty request required");
         const { status, body } = bots.exchange(req.headers.authorization, address);
         return send(res, status, JSON.stringify(body ?? { error: "Session refused" }), "application/json");
       }
