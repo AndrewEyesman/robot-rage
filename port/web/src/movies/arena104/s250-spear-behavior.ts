@@ -56,6 +56,11 @@ export class SpearBehavior {
       }
     }
     this.robotSprite = rsp;
+    // A fix: createSprite put this sprite at VectorToPoint of the 3D position, which is
+    // 5 times the map's scale, so for a frame (a smash: its whole life) the red or yellow
+    // hit-test sprite could land on the stage and show through the panel's battery
+    // windows. It starts at its map position (the position / 5), off the stage.
+    sprite(this.sp).loc = VectorToPoint(div(_v0, 5.0) as LVector);
     this.m = world().model('speargun' + this.suffix).child[1] as Model;
     this.m.shader = world().model('spear' + this.suffix).shader;
     world().group('world').addChild(this.m, sym('preserveWorld'));
