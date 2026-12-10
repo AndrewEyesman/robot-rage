@@ -694,25 +694,25 @@ const CHECKS = [
       ['expect', 'login movie running', `p.movie.name === 'login013_'`, 15000],
       ['expect', 'the Settings link sits in the black bar, clear of the stage', `(() => { const r = document.getElementById('settings-link').getBoundingClientRect(); return r.width > 0 && r.left >= p.left + 800 * p.scale; })()`],
       ['clickAt', CENTER_OF('#settings-link')],
-      ['expect', 'the dialog opens with the defaults', `document.getElementById('settings').open && ${SETTING('wide')}.checked && !${SETTING('ambient')}.checked && ${SETTING('touch')}.value === 'auto' && !${SETTING('wide')}.disabled`],
+      ['expect', 'the dialog opens with the defaults', `document.getElementById('settings').open && ${SETTING('wide')}.checked && ${SETTING('ambient')}.checked && ${SETTING('touch')}.value === 'auto' && !${SETTING('wide')}.disabled`],
       ['eval', `window.__keys = 0; addEventListener('keydown', () => window.__keys++)`],
       ['key', 'KeyA'],
       ['expect', 'no key reaches the game while it is open', `window.__keys === 0 && !p.keysDown.size && document.getElementById('settings').open`],
       ['clickAt', CENTER_OF('#settings [name=ambient]')],
       ['clickAt', CENTER_OF('#settings [name=wide]')],
-      ['expect', 'the choices apply at once and are kept', `(async () => { const e = await import('/src/movies/arena104/enhancements.ts'); const d = await import('/src/director/index.ts'); const s = JSON.parse(localStorage.getItem('rr-settings')); return s.ambient === true && s.wide === false && e.arenaFixes.ambient && !e.arenaView.wide && !d.mutedSounds.has('ambient sound'); })()`],
+      ['expect', 'the choices apply at once and are kept', `(async () => { const e = await import('/src/movies/arena104/enhancements.ts'); const d = await import('/src/director/index.ts'); const s = JSON.parse(localStorage.getItem('rr-settings')); return s.ambient === false && s.wide === false && !e.arenaFixes.ambient && !e.arenaView.wide && d.mutedSounds.has('ambient sound'); })()`],
       ['key', 'Escape'],
       ['expect', 'Escape closes it and gives the keyboard back to the game', `!document.getElementById('settings').open && document.activeElement === p.canvas`],
       ['key', 'Enter'],
       ['expect', 'Enter then goes to the game, not the link', `!document.getElementById('settings').open && window.__keys > 0`],
       ['tab', 'reload', '/game.html'],
       ['expect', 'login movie running', `p.movie.name === 'login013_'`, 15000],
-      ['expect', 'after a reload the choices hold', `(async () => { const e = await import('/src/movies/arena104/enhancements.ts'); return !e.arenaView.wide && e.arenaFixes.ambient && e.arenaFixes.flameForward; })()`],
-      ['tab', 'address', '/game.html?ambient=0&quirks=flame'],
+      ['expect', 'after a reload the choices hold', `(async () => { const e = await import('/src/movies/arena104/enhancements.ts'); return !e.arenaView.wide && !e.arenaFixes.ambient && e.arenaFixes.flameForward; })()`],
+      ['tab', 'address', '/game.html?ambient=1&quirks=flame'],
       ['expect', 'login movie running', `p.movie.name === 'login013_'`, 15000],
-      ['expect', 'the address decides for its page', `(async () => { const e = await import('/src/movies/arena104/enhancements.ts'); return !e.arenaFixes.ambient && !e.arenaFixes.flameForward && !e.arenaView.wide; })()`],
+      ['expect', 'the address decides for its page', `(async () => { const e = await import('/src/movies/arena104/enhancements.ts'); return e.arenaFixes.ambient && !e.arenaFixes.flameForward && !e.arenaView.wide; })()`],
       ['clickAt', CENTER_OF('#settings-link')],
-      ['expect', 'and the dialog shows those as set by it', `${SETTING('ambient')}.disabled && !${SETTING('ambient')}.checked && ${SETTING('flame')}.disabled && !${SETTING('flame')}.checked && !${SETTING('wide')}.disabled`],
+      ['expect', 'and the dialog shows those as set by it', `${SETTING('ambient')}.disabled && ${SETTING('ambient')}.checked && ${SETTING('flame')}.disabled && !${SETTING('flame')}.checked && !${SETTING('wide')}.disabled`],
       ['tab', 'arena', '/index.html?parts=r1,h2,ma1,b1,v6&pos=f&pansar=50&name=Crusher'],
       ['expect', 'Training ready', `String(p.sprite(10).getProp('state')) === '#move'`, 20000],
       ['expect', 'the arena takes the kept layout and knows it is the arena (the link hides)', `(async () => { const e = await import('/src/movies/arena104/enhancements.ts'); return !e.arenaView.wide && document.documentElement.classList.contains('in-arena'); })()`],
@@ -721,9 +721,9 @@ const CHECKS = [
       ['tab', 'reset', '/game.html'],
       ['expect', 'login movie running', `p.movie.name === 'login013_'`, 15000],
       ['clickAt', CENTER_OF('#settings-link')],
-      ['expect', 'Reset to defaults is there for the wind still on', `!document.querySelector('#settings .reset').disabled && ${SETTING('ambient')}.checked`],
+      ['expect', 'Reset to defaults is there for the wind still off', `!document.querySelector('#settings .reset').disabled && !${SETTING('ambient')}.checked`],
       ['clickAt', CENTER_OF('#settings .reset')],
-      ['expect', 'it puts everything back, saves nothing and greys out', `(async () => { const e = await import('/src/movies/arena104/enhancements.ts'); return localStorage.getItem('rr-settings') === null && !e.arenaFixes.ambient && !${SETTING('ambient')}.checked && document.querySelector('#settings .reset').disabled && document.getElementById('settings').open; })()`],
+      ['expect', 'it puts everything back, saves nothing and greys out', `(async () => { const e = await import('/src/movies/arena104/enhancements.ts'); return localStorage.getItem('rr-settings') === null && e.arenaFixes.ambient && ${SETTING('ambient')}.checked && document.querySelector('#settings .reset').disabled && document.getElementById('settings').open; })()`],
       ['clickAt', CENTER_OF('#settings [name=direct]')],
       ['expect', 'direct connection off: matches stay on the relay', `(async () => { const m = await import('/src/director/p2p.ts'); return m.p2pSetting() === 'relay' && JSON.parse(localStorage.getItem('rr-settings')).direct === false; })()`],
       ['tab', 'p2p-address', '/game.html?p2p=fail'],
@@ -990,7 +990,7 @@ const CHECKS = [
       ['eval', `window.__y = p.sprite(10).getProp('y')`],
       ['hold', 'ArrowUp', 1500],
       ['expect', 'robot drives forward', `p.sprite(10).getProp('y') !== window.__y`, 2000],
-      ['expect', 'no ambient wind', `!Array.from({ length: 8 }, (_, i) => i + 1).some((n) => { const m = window.__sound?.(n)?.member; return m && m.name === 'ambient sound'; })`, 500],
+      ['expect', 'no ambient wind in Training (the original starts it only in a match)', `!Array.from({ length: 8 }, (_, i) => i + 1).some((n) => { const m = window.__sound?.(n)?.member; return m && m.name === 'ambient sound'; })`, 500],
       ['expect', 'with a mouse and keyboard, no touch mode, no touch controls, no full screen button and no manifest', `!document.querySelector('link[rel=manifest]') && !document.getElementById('fullscreen') && !document.documentElement.classList.contains('touch') && !document.getElementById('touch-controls')`, 500],
     ],
   },
@@ -1795,7 +1795,7 @@ async function match(kind) {
     // (arenaFixes.empClose), and turning the Armour Regenerator off leaves the opponent's
     // own ammo counter alone (arenaFixes.regenOwner). ?quirks=emp,regen fails both. The host's third
     // weapon, Heat-Seeking Missiles, the longest name, takes one line in the client's list of the
-    // opponent's weapons (docs/port-issues.md #100).
+    // opponent's weapons (docs/port-issues.md #100). The wind loops, as in the original, by default (#37).
     const put = (who) => `${who}|(() => { for (const [n, x, a] of [[10, -130, 180], [20, 130, 180]]) Object.assign(__player.sprite(n).scriptInstanceList.find((b) => b.InitRobot), { x, y: 120, angle: a, dx: 0, dy: 0, speed: 0 }); __player.sprite(10).scriptInstanceList.find((b) => b.InitRobot).damageStatus.prop('pansar', 20); return 0; })()|300`;
     const seen = (who) => `${who}|(async () => { const { member } = await import('/src/director/index.ts'); return String(__player.sprite(20).scriptInstanceList.find((b) => b.InitRobot).state) + ' slot1=' + member('weapon1 num').text; })()|100`;
     const steps = [put('client'), put('host'), seen('client'), 'host|@press:z|1000', seen('host'), 'host|@press:z|1000', seen('host'), seen('client'), 'host|@press:x|2000', seen('host'), seen('client')];
@@ -1803,11 +1803,13 @@ async function match(kind) {
     const height = `client|(() => { const r = __player.globals.gRobot1; return 'height=' + Math.round(r.worldPosition.y); })()|100`;
     steps.push('client|@press:v|1000', height, 'client|@press:v|1000', height);
     steps.push(`client|(async () => { const { member } = await import('/src/director/index.ts'); const m = member('oweapon3 text'); return 'names=' + m.text.trim() + ' lines=' + m.lineCount; })()|100`);
+    steps.push(`client|(async () => { const d = await import('/src/director/index.ts'); return 'wind=' + Array.from({ length: 8 }, (_, i) => d.sound(i + 1)).some((c) => c.member?.name === 'ambient sound' && c.isBusy()); })()|100`);
     const QUERY = [process.env.QUERY, 'hostparts=r3,t3,h2,mb3,b3,v22,v36,v17&hostpos=t,f,t&clientparts=r3,t3,h2,mb3,b3,v4,v37&clientpos=t,f'].filter(Boolean).join('&');
     const r = await arenaMatch('match-weapons', { SECONDS: '14', STEP: steps.join('§'), QUERY });
     const val = [...r.out.matchAll(/^step (?:host|client) .*import.* => "?([^"\n]*)"?$/gm)].map((m) => m[1]);
     const heights = [...r.out.matchAll(/^step client .* => "height=(-?\d+)"$/gm)].map((m) => Number(m[1]));
     const names = r.out.match(/^step client .* => "names=([^"\n]*)"$/m)?.[1] ?? 'no answer';
+    const wind = r.out.match(/^step client .* => "wind=(\w+)"$/m)?.[1] ?? 'no answer';
     const checks = [
       [started(startStates(r.out)), 'match started'],
       [/slot1=10$/.test(val[0]), `the client's grenades (${val[0]})`],
@@ -1816,6 +1818,7 @@ async function match(kind) {
       [/^#?stunned/.test(val[4]) && /^#?stunned/.test(val[5]), `an EMP up close disables the client's robot on both screens (${val[4]} | ${val[5]})`],
       [heights.length === 2 && heights.every((y) => Math.abs(y + 530) < 100), `the spy camera leaves the robot on the ground (height ${heights.join(', then ')})`],
       [names === 'Heat-Seeking Missiles lines=1', `the opponent's longest weapon name on one line (${names})`],
+      [wind === 'true', `the wind loops in the match (${wind})`],
     ];
     return { ok: checks.every((c) => c[0]), out: checks.map(([good, what]) => `  ${good ? 'ok  ' : 'FAIL'} ${what}`).join('\n') };
   }

@@ -16,8 +16,8 @@
 //   ping in seconds since midnight but times the pong in milliseconds, so the delay
 //   always hit its 300 ms cap and every key took a third of a second. The port times
 //   it properly (?quirks=ping restores the original).
-// - No ambient wind: matches loop the "ambient sound" member at volume 20; the maintainer
-//   asked for it gone (?ambient=1 brings it back).
+// - Ambient wind: matches loop the "ambient sound" member at volume 20, as the original
+//   does; the player's Settings can turn it off (?ambient=0 does for a page).
 // - Start sync: the arena alternates between sending "ready" and waiting, a frame each,
 //   and player 2 answered the host's "ready" only while waiting. Two tabs in lockstep
 //   could miss each other forever. The port answers in both (?quirks=sync restores it).

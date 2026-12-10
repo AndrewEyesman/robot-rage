@@ -19,8 +19,8 @@ const DEFS = {
   smooth: { default: true, address: () => (query.has('smooth') ? query.get('smooth') !== '0' : undefined) },
   /** arenaFixes.flameForward: the flame thrower's flames go the robot's way (looks only, the hit is the same). */
   flame: quirk('flame'),
-  /** arenaFixes.ambient: the wind loop in matches. */
-  ambient: { default: false, address: () => (query.has('ambient') ? query.get('ambient') === '1' : undefined) },
+  /** arenaFixes.ambient: the wind loop in matches (the original's; ?ambient=0 turns it off for a page). */
+  ambient: { default: true, address: () => (query.has('ambient') ? query.get('ambient') !== '0' : undefined) },
   /** arenaFixes.trainingRespawn: Training starts again after a crash. */
   respawn: quirk('pit'),
   /** gameFixes.keepLogin: a login kept in the browser. */
