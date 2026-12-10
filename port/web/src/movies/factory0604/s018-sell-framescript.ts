@@ -12,6 +12,7 @@ import { RobotWarsSend } from '../robotwars/s019-net-lingo';
 import { cleanSpace, md5, StringToCapital } from '../robotwars/s098-md5';
 import { cleanUpChannels, createSprite } from './create-sprite';
 import { HorizontalScrollBehavior } from './s192-horizontal-scroll';
+import { showLabelledButton } from './labelled-button';
 import { SellButtonBehavior } from './s275-sell-button';
 import { SellStuffBehavior } from './s276-sellstuff';
 import { inventory, parts, robotDesc, userPL } from './util';
@@ -93,6 +94,8 @@ export class SellFramescript extends Behavior {
     createSprite(this.sp, pieceName + ' sell', point(215, 285), 49);
     this.sp = this.sp + 1;
     createSprite(this.sp, 'sell btn', point(294, 495), 49);
+    // The port draws SELL NOW! as the other buttons are, its label on channel 353 (labelled-button.ts).
+    showLabelledButton(this.sp, this.sp + 2, 'SELL NOW!');
     sprite(this.sp).scriptInstanceList = [new SellStuffBehavior(this.sp, pieceName, num)];
     this.sp = this.sp + 1;
     createSprite(this.sp, 'sell message', point(192, 336), 49);
