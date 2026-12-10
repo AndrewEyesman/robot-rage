@@ -4,6 +4,7 @@
 //
 // Hooks for the arena (or any movie that wants them):
 //   viewRect     where the view goes (widescreen); default the sprite's rect.
+//   overlayFillsWidth  which camera overlays repeat their edge columns out to a wider view's sides.
 //   beforeDraw   called before each draw with the progress between logic ticks.
 //   interpolate  draw every node between its pose at the last two frame cycles, so
 //                20 fps logic draws smoothly at 60 fps (as the arena demo does).
@@ -58,8 +59,22 @@ const quad = (() => {
   return g;
 })();
 
+/** `quad` sampling a single image column all the way across, by that column's u. */
+const columns = new Map<number, THREE.BufferGeometry>();
+function column(u: number): THREE.BufferGeometry {
+  let g = columns.get(u);
+  if (!g) {
+    g = quad.clone();
+    const uv = g.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) uv.setX(i, u);
+    columns.set(u, g);
+  }
+  return g;
+}
+
 export class Shockwave3dRenderer implements SpriteRenderer {
   viewRect: ((s: Sprite, p: Player) => ViewRect) | null = null;
+  overlayFillsWidth: ((o: Overlay) => boolean) | null = null;
   beforeDraw: ((s: Sprite, member: Shockwave3dMember, camera: Camera3D, progress: number) => void) | null = null;
   interpolate = false;
   private readonly views = new Map<Sprite, View>();
@@ -153,7 +168,10 @@ export class Shockwave3dRenderer implements SpriteRenderer {
     return cam;
   }
 
-  /** Overlays are placed in the sprite's own pixels; a wider view keeps them centred at the same height. */
+  /**
+   * Overlays are placed in the sprite's own pixels; a wider view keeps them centred at the same height,
+   * and those overlayFillsWidth picks also repeat their outermost columns out to its sides.
+   */
   private drawOverlays(v: View, scene: THREE.Scene, list: Overlay[], spriteW: number, spriteH: number, r: ViewRect, member: Shockwave3dMember) {
     const k = r.h / Math.max(1, spriteH);
     const w = r.w / k;
@@ -194,8 +212,34 @@ export class Shockwave3dRenderer implements SpriteRenderer {
         .multiply(new THREE.Matrix4().makeScale(o.scale, o.scale, 1))
         .multiply(new THREE.Matrix4().makeTranslation(-num(o.regPoint.locH), -num(o.regPoint.locV), 0))
         .multiply(new THREE.Matrix4().makeScale(tw / (o.scale || 1), th / (o.scale || 1), 1));
+      this.fillSides(mesh, o, source.width, oc);
     });
     v.gl.render(scene, oc);
+  }
+
+  /**
+   * The side strips of a picked overlay: children of its quad, in the quad's unit space, from its
+   * edges to the view's. Assumes an unrotated mask covering the sprite.
+   */
+  private fillSides(mesh: THREE.Mesh, o: Overlay, texW: number, oc: THREE.OrthographicCamera) {
+    const fill = this.overlayFillsWidth?.(o) ?? false;
+    if (fill && !mesh.children.length) {
+      for (let i = 0; i < 2; i++) {
+        const side = new THREE.Mesh(quad, mesh.material);
+        side.matrixAutoUpdate = false;
+        mesh.add(side);
+      }
+    }
+    const x0 = num(o.loc.locH) - num(o.regPoint.locH) * o.scale;
+    const tw = texW * o.scale;
+    (mesh.children as THREE.Mesh[]).forEach((side, i) => {
+      const from = i ? 1 : Math.min(0, (oc.left - x0) / tw);
+      const to = i ? Math.max(1, (oc.right - x0) / tw) : 0;
+      side.visible = fill && to > from;
+      side.renderOrder = mesh.renderOrder;
+      side.geometry = column(i ? 1 - 0.5 / texW : 0.5 / texW);
+      side.matrix.makeScale(to - from, 1, 1).setPosition(from, 0, 0);
+    });
   }
 
   private view(s: Sprite, p: Player): View {

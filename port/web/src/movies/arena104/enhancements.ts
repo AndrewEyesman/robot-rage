@@ -4,7 +4,9 @@
 // - Widescreen: the 3D view spans the window above the original control panel, at the
 //   original's vertical field of view; the panel's frame art is repeated out to the
 //   window's sides. L switches between it and the original 4:3 stage, as does the
-//   player's Settings dialog (settings.ts; ?layout=original sets it for a page).
+//   player's Settings dialog (settings.ts; ?layout=original sets it for a page). The
+//   masks of the Rear-View Camera, Spy Cam and Mini Car keep their shape, and their edge
+//   columns are repeated out to the view's sides.
 // - Smooth drawing: the scripts still run at the movie's 20 frames a second, and the 3D
 //   view draws at the display's rate with every node placed between its last two
 //   frame-cycle poses (?smooth=0 turns it off).
@@ -193,6 +195,7 @@ function drawPanelSides(ctx: CanvasRenderingContext2D, p: Player) {
 bootHooks.push((p) => {
   const r3d = install3d();
   r3d.viewRect = viewRect;
+  r3d.overlayFillsWidth = (o) => ['backcam', 'spycam', 'minicam'].includes(o.source.name.toLowerCase());
   p.layoutHook = layout;
   p.renderHook = (ctx, pl) => {
     r3d.interpolate = arenaView.smooth && inArena(pl);
