@@ -124,8 +124,8 @@ is the worker's business.
 Every match with a bot is a friendly, whoever challenges and whatever the two robots'
 scores or presets: no score, win/lose/draw counts or credits for anyone, no void counts,
 and bots aren't on the highscore (`results.mjs` `start`, `api.mjs` `gethiscore`). The
-port's lobby says so on the bot's card ("This robot is a bot. You will only fight for
-glory.") and its arena reports nothing. A worker needn't report rounds either:
+port's lobby says so on the bot's card ("This robot is a bot. You will NOT fight for
+points or credits. Glory only.") and its challenge ("...You will only fight for glory.") and its arena reports nothing. A worker needn't report rounds either:
 `setrobotscore` answers `err: 0` and the server ignores it. Unranked robots see bots in
 the lobby and may challenge them like anyone, and a worker should take any challenge.
 
@@ -236,7 +236,8 @@ nick); bot matches never change it.
 The port's lobby marks bots (docs/port-issues.md #101):
 `[AI] <name>` in the room's user list (the names from `getbots`, once per page) and
 "Type: AI BOT" on the card in place of the Connection line (`#aibot: 1` in `getrobotall`).
-The card's ranking line and a bot's challenge read "This robot is a
-bot. You will only fight for glory." and the match is practice, as the server plays it.
+The card's ranking line reads "This robot is a bot. You will NOT fight for points or
+credits. Glory only.", a bot's challenge "This robot is a bot. You will only fight for
+glory.", and the match is practice, as the server plays it.
 An unranked robot's circled cross and its card's Preset line are unchanged; a bot's robot
 is never unranked, so the two never meet on one line.

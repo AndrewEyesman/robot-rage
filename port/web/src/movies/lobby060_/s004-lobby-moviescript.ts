@@ -261,17 +261,19 @@ export function getRankClass(tScore: LValue, tPreset?: LValue, tBot = false): st
   if (tBot) {
     gl.setaProp(sym('presetgame'), 0);
     gl.setaProp(sym('rankgame'), 0);
-    return 'This robot is a bot. You will only fight for glory.';
+    return 'This robot is a bot. You will NOT fight for points or credits. Glory only.';
   }
   // Whatever ?quirks says: the server decides the same (results.mjs).
   const theirs = presetById(tPreset);
   const mine = myPreset();
   // Two robots of one preset record their wins and losses (#presetgame: the arena reports the rounds).
   gl.setaProp(sym('presetgame'), theirs && mine && theirs.id === mine.id ? 1 : 0);
+  // Worded like the original's rankclassbad_text ("You are NOT in the same rankingclass. You
+  // will NOT fight for points or credits. Glory only."); "Your robot" read as the card's robot.
   if (theirs || mine) {
     gl.setaProp(sym('rankgame'), 0);
     if (theirs && mine && theirs.id === mine.id) return 'Same preset as yours: wins and losses are recorded.';
-    return theirs ? 'This robot is unranked. You will only fight for glory.' : 'Your robot is unranked. You will only fight for glory.';
+    return theirs ? 'This robot is unranked. You will NOT fight for points or credits. Glory only.' : 'You are unranked. You will NOT fight for points or credits. Glory only.';
   }
   if (getranking(num(tScore)) === getranking(num(dot(G.gUserData, 'score')))) {
     gl.setaProp(sym('rankgame'), 1);
