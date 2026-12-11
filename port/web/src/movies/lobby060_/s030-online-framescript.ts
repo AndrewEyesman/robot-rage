@@ -472,7 +472,11 @@ export class OnlineFramescript extends Behavior {
 
   Robotmessage(temp_list: LValue): string {
     let s: string;
-    if (eq(dot(temp_list, 'UserLibName'), dot(G.gUserData, 'UserLibName'))) {
+    // The original compared UserLibName, its unique login. The port's server sends only
+    // the part of the login email before the @, which two accounts can share, so their
+    // robots' cards said "This is your robot!" with your credits. The card goes by the
+    // robot's id, as SendChallenge's "your robot" check does (docs/port-issues.md #105).
+    if (eq(dot(temp_list, 'robotid'), dot(G.gUserData, 'robotid'))) {
       s = member('showrobot_text_own').text;
       s = ReplaceWord(s, '<creds>', dot(G.gUserData, 'propertyList', 'money'));
     } else {

@@ -1084,6 +1084,14 @@ const CHECKS = [
         const info = new L.LPropList(); info.addProp(sym('action'), 'getrobotall'); info.addProp(sym('robotid'), 0);
         fs.netId = d.postNetText(L.lingoString(p.globals.gUrl) + 'main.asp', info); fs.pState = sym('waitmyData'); return 1; })()`],
       ['expect', "an error reply to the lobby's own getrobotall leaves it waiting, stats unchanged", `String(p.frameScript.pState) === '#waiting' && window.__L.lingoString(p.globals.gUserData.getaProp(sym('GameStats'))) === window.__stats`, 5000],
+      // docs/port-issues.md #105: a card of another account's robot whose owner shares the part before the @ (same
+      // UserLibName) is the ordinary card; only the player's own robot id gets "This is your robot!".
+      ['eval', `(() => { const L = window.__L; const me = p.globals.gUserData;
+        const card = (robotid) => { const t = new L.LPropList(); for (const [k, v] of [['robotid', robotid], ['robotname', 'Other'], ['UserLibName', me.getaProp(sym('UserLibName'))], ['score', 0], ['preset', '']]) t.setaProp(sym(k), v);
+          const st = new L.LPropList(); for (const k of ['Win', 'lose', 'draw']) st.setaProp(sym(k), 0); t.setaProp(sym('GameStats'), st); return t; };
+        const own = Number(me.getaProp(sym('robotid')));
+        window.__cards = [p.frameScript.Robotmessage(card(own + 1)), p.frameScript.Robotmessage(card(own))].map((s) => /This is your robot!/.test(s)); return 1; })()`],
+      ['expect', 'a robot of another account with the same UserLibName gets the ordinary card, your own robot the own card', `window.__cards[0] === false && window.__cards[1] === true`],
       // docs/port-issues.md #97 (gameFixes.roomCount): LIST replies of 3 players in Sweden East and 2 in Elite (room 5) read
       // 5 on the country list; the original halved the 3 for a player behind a router (every port player) and left Elite out: 2.
       ['eval', `(async () => { const d = await import('/src/director/index.ts'); const { gameFixes } = await import('/src/movies/fixes.ts');
