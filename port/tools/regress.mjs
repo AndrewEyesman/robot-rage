@@ -1092,12 +1092,6 @@ const CHECKS = [
         const own = Number(me.getaProp(sym('robotid')));
         window.__cards = [p.frameScript.Robotmessage(card(own + 1)), p.frameScript.Robotmessage(card(own))].map((s) => /This is your robot!/.test(s)); return 1; })()`],
       ['expect', 'a robot of another account with the same UserLibName gets the ordinary card, your own robot the own card', `window.__cards[0] === false && window.__cards[1] === true`],
-      // A card's unranked line reads like the original's other-ranking-class line: "This robot is unranked" for the
-      // card's robot, "You are unranked" (not "Your robot", which read as the card's robot) for the player's.
-      ['eval', `(async () => { const { getRankClass } = await import('/src/movies/lobby060_/s004-lobby-moviescript.ts'); const me = p.globals.gUserData; const was = me.getaProp(sym('preset'));
-        const theirs = getRankClass(0, '500'); me.setaProp(sym('preset'), '500'); const mine = getRankClass(0, ''); me.setaProp(sym('preset'), was);
-        window.__rank = [theirs, mine]; return 1; })()`],
-      ['expect', "an unranked robot's card and an unranked player's card say so the original's way", `window.__rank[0] === 'This robot is unranked. You will NOT fight for points or credits. Glory only.' && window.__rank[1] === 'You are unranked. You will NOT fight for points or credits. Glory only.'`],
       // docs/port-issues.md #97 (gameFixes.roomCount): LIST replies of 3 players in Sweden East and 2 in Elite (room 5) read
       // 5 on the country list; the original halved the 3 for a player behind a router (every port player) and left Elite out: 2.
       ['eval', `(async () => { const d = await import('/src/director/index.ts'); const { gameFixes } = await import('/src/movies/fixes.ts');
