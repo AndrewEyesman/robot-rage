@@ -23,7 +23,8 @@
 // Moderation: a banned account can't log in (-1) and its sessions end (18, which logs
 // the client out); a banned address can't log in, create accounts or use a session.
 // The admin actions (adminkick, adminban, adminunban, adminbans, adminrecord,
-// adminreports; scripts/moderate.mjs) answer only with ADMIN_TOKEN, from this machine.
+// adminreports, adminreset; scripts/moderate.mjs) answer only with ADMIN_TOKEN, from
+// this machine.
 //
 // Abuse reports (the arena's report button, reportabuse): kept with a copy of the
 // latest match between the two robots, voids included (results.mjs), and the match's
@@ -41,7 +42,7 @@ import { createResults } from "./results.mjs";
 import { LIMITS, Lockout, Window } from "./limits.mjs";
 import { mapProblem, memberProblem, robotDataProblem, robotNameProblem } from "./robotdata.mjs";
 import { redact, redactReply } from "./logs.mjs";
-import { abuseReports, accountRecord } from "./moderation.mjs";
+import { abuseReports, accountRecord, resetRobot } from "./moderation.mjs";
 import { isUnranked, nickRankProblem, offeredPreset, presetById, presetPropertyList, worthOf } from "./presets.mjs";
 import { isBotLogin } from "./bots/identities.mjs";
 import { isReservedBotName } from "./bots/names.mjs";
@@ -525,6 +526,30 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
       return { err: 0, json: Buffer.from(JSON.stringify(accountRecord(store, target.member))).toString("base64") };
     },
 
+    // Reset a robot's ranked record (moderation.mjs resetRobot); `data`: its saved data
+    // from a backup to put back, base64 (UTF-8). Putting data back also kicks the owner,
+    // so a client holding the old copy can't save over it.
+    adminreset(p) {
+      const robot = store.robot(p.who) ?? store.robotByName(String(p.who ?? "").trim());
+      if (!robot) return { err: -1 };
+      const propertyList = p.data ? Buffer.from(String(p.data), "base64").toString("utf8") : undefined;
+      const before = resetRobot(store, robot, { propertyList });
+      if (!before) return { err: -1 };
+      const member = store.memberById(robot.memberId);
+      const kicked = propertyList !== undefined && member ? kickTarget({ member }) : { sessions: 0, sockets: 0 };
+      const { stats, score, credits, money, parts } = before;
+      log(`moderation: reset ${robot.robotname} (was ${stats.Win}-${stats.lose}-${stats.draw}, score ${score}${credits ? `, ${credits} credits queued` : ""})${propertyList !== undefined ? `; saved data put back (money ${money} -> ${robot.ledger.money})` : ""}`);
+      return {
+        err: 0,
+        robotid: robot.robotid,
+        robotname: robot.robotname,
+        was: `${stats.Win} won, ${stats.lose} lost, ${stats.draw} drawn, score ${score}, ${credits} credits queued, money ${money}, parts ${parts.join(" ") || "none"}`,
+        now: `money ${robot.ledger?.money ?? money}, parts ${(robot.ledger?.parts ?? parts).join(" ") || "none"}`,
+        sessions: kicked.sessions,
+        sockets: kicked.sockets,
+      };
+    },
+
     adminreports(p) {
       const limit = Math.max(1, Math.min(REPORTS_MAX, Number(p.limit) || 20));
       return { err: 0, json: Buffer.from(JSON.stringify(abuseReports(store, limit))).toString("base64") };
@@ -719,7 +744,7 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
   });
 }
 
-const ADMIN = new Set(["admingrant", "adminkick", "adminban", "adminunban", "adminbans", "adminrecord", "adminreports"]);
+const ADMIN = new Set(["admingrant", "adminkick", "adminban", "adminunban", "adminbans", "adminrecord", "adminreports", "adminreset"]);
 // What a bot session may do: look at robots, start matches it hosts, report rounds (answered
 // and ignored: results.mjs), log out.
 const BOT_ACTIONS = new Set(["getrobotall", "getbots", "setrwgames", "setrobotscore", "logoutmember"]);

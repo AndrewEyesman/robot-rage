@@ -10,7 +10,15 @@
 //                                                              its recent matches (with their voids)
 //   node scripts/moderate.mjs reports [--limit N]              the latest abuse reports (default
 //                                                              20), each with its match and chat
+//   node scripts/moderate.mjs reset <robot> [--from <backup>]  wipe a robot's ranked record: wins,
+//                                                              losses, draws and score to nothing,
+//                                                              its queued credits and unpaid prizes
+//                                                              dropped. --from: also put back its
+//                                                              saved data (money, parts) from a
+//                                                              backup (db.json or db-*.json.gz);
+//                                                              online, that kicks its owner
 //
+// <robot>: a robot's name or id (with --from, as it is in the backup).
 // <who>: a login (email), a robot's name or id (meaning its owner's account), or
 // ip:<address>. --ip with an account also kicks/bans the address it last used a
 // session from (the server keeps that in memory only, so online only). A banned
@@ -29,11 +37,13 @@
 // been started with ADMIN_TOKEN (this reads it from the environment) and answers
 // only requests from its own machine.
 
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { Store } from "../server/store.mjs";
 import { parseLingo, LingoPropList } from "../server/lingo.mjs";
-import { abuseReports, accountRecord } from "../server/moderation.mjs";
+import { abuseReports, accountRecord, resetRobot } from "../server/moderation.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
@@ -55,14 +65,16 @@ const reason = flag("--reason") ?? "";
 const banId = flag("--id");
 const withIp = toggle("--ip");
 const limit = Number(flag("--limit") ?? 20);
+const from = flag("--from");
 const [command, who] = args;
 
 const usage = () => {
-  console.error("usage: node scripts/moderate.mjs list | kick <who> [--ip] | ban <who> [--days N] [--reason text] [--ip] | unban <who> | unban --id <n> | record <who> | reports [--limit N]  [--data file | --url server]");
+  console.error("usage: node scripts/moderate.mjs list | kick <who> [--ip] | ban <who> [--days N] [--reason text] [--ip] | unban <who> | unban --id <n> | record <who> | reports [--limit N] | reset <robot> [--from backup]  [--data file | --url server]");
   process.exit(2);
 };
-if (!["list", "kick", "ban", "unban", "record", "reports"].includes(command) || !Number.isFinite(days) || days < 0 || !(limit >= 1)) usage();
-if ((command === "kick" || command === "ban" || command === "record") && !who) usage();
+if (!["list", "kick", "ban", "unban", "record", "reports", "reset"].includes(command) || !Number.isFinite(days) || days < 0 || !(limit >= 1)) usage();
+if ((command === "kick" || command === "ban" || command === "record" || command === "reset") && !who) usage();
+if (from !== undefined && command !== "reset") usage();
 if (command === "unban" && !who && !banId) usage();
 
 /** A property list reply as a plain object (lists of property lists included). */
@@ -106,9 +118,37 @@ const showBans = (bans) => {
   }
 };
 
+/** reset --from: the robot (by id, else name) in a backup of the data file, gzipped or not. */
+const backedUp = () => {
+  let db;
+  try {
+    const bytes = readFileSync(from);
+    db = JSON.parse((from.endsWith(".gz") ? gunzipSync(bytes) : bytes).toString("utf8"));
+  } catch (err) {
+    fail(`can't read the backup ${from}: ${err.message}`);
+  }
+  const robots = Object.values(db.robots ?? {});
+  const robot = db.robots?.[who] ?? robots.find((r) => r.robotname?.toLowerCase() === String(who).trim().toLowerCase());
+  if (!robot) fail(`no robot ${who} in ${from}`);
+  if (typeof robot.propertyList !== "string") fail(`${robot.robotname} has no saved data in ${from}`);
+  return robot;
+};
+
 if (url) {
-  const action = { list: "adminbans", kick: "adminkick", ban: "adminban", unban: "adminunban", record: "adminrecord", reports: "adminreports" }[command];
-  const fields = { action, token: process.env.ADMIN_TOKEN ?? "", who: who ?? "", days: String(days), reason, withip: withIp ? "1" : "0", limit: String(limit), ...(banId ? { id: banId } : {}) };
+  const action = { list: "adminbans", kick: "adminkick", ban: "adminban", unban: "adminunban", record: "adminrecord", reports: "adminreports", reset: "adminreset" }[command];
+  const backup = command === "reset" && from !== undefined ? backedUp() : undefined;
+  const fields = {
+    action,
+    token: process.env.ADMIN_TOKEN ?? "",
+    // A robot put back from a backup is the backup's robot, by id.
+    who: backup ? String(backup.robotid) : (who ?? ""),
+    days: String(days),
+    reason,
+    withip: withIp ? "1" : "0",
+    limit: String(limit),
+    ...(banId ? { id: banId } : {}),
+    ...(backup ? { data: Buffer.from(backup.propertyList, "utf8").toString("base64") } : {}),
+  };
   const res = await fetch(`${url.replace(/\/$/, "")}/api/main.asp`, { method: "POST", body: new URLSearchParams(fields) });
   const text = await res.text();
   let reply;
@@ -171,6 +211,18 @@ switch (command) {
   case "reports":
     showReports(abuseReports(store, limit));
     break;
+  case "reset": {
+    const backup = from !== undefined ? backedUp() : undefined;
+    const robot = backup ? store.robot(backup.robotid) : (store.robot(who) ?? store.robotByName(who));
+    if (!robot) fail(`no robot ${backup ? `with id ${backup.robotid}` : who} in ${dataFile}`);
+    const before = resetRobot(store, robot, { propertyList: backup?.propertyList });
+    if (!before) fail(`${from} holds no robot data for ${robot.robotname}`);
+    const { stats, score, credits, money, parts } = before;
+    console.log(`robotname: ${robot.robotname}`);
+    console.log(`was: ${stats.Win} won, ${stats.lose} lost, ${stats.draw} drawn, score ${score}, ${credits} credits queued, money ${money}, parts ${parts.join(" ") || "none"}`);
+    console.log(`now: money ${robot.ledger.money}, parts ${robot.ledger.parts.join(" ") || "none"}`);
+    break;
+  }
   case "unban": {
     const target = banId ? {} : (targetOf(who) ?? { account: who });
     const lifted = store.removeBans({ id: banId, account: target.member?.name ?? target.account, address: target.address });

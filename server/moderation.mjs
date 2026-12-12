@@ -3,6 +3,11 @@
 // matches, and the arena's abuse reports. Plain objects, from the data results.mjs and
 // api.mjs keep in the store. A report keeps a copy of its match, as matches are pruned
 // after a week.
+//
+// And what a moderator does to a robot (resetRobot, offline or through adminreset): wipe
+// a boosted ranked record, and with it, optionally, put back its saved data from a backup.
+
+import { isRobotData, ledgerFor, ledgerOf } from "./economy.mjs";
 
 const RECENT_MATCHES = 10;
 const iso = (t) => (t ? new Date(t).toISOString() : "");
@@ -63,4 +68,38 @@ export function abuseReports(store, limit = 20) {
         chat: r.chat,
       };
     });
+}
+
+/**
+ * Reset a robot's ranked record: wins, losses, draws and score to nothing, its queued
+ * credits (unpaid prizes and grants) dropped, and its matches over and settled, so no
+ * prize from before the reset is paid later. `propertyList`: also put back this saved
+ * data (the robot's, from a backup), with the money and parts it holds as the ledger.
+ * The voids counted against its account stay. Returns what it had before, or undefined
+ * for data that isn't a robot's.
+ */
+export function resetRobot(store, robot, { propertyList } = {}) {
+  if (propertyList !== undefined && !isRobotData(propertyList)) return undefined;
+  const ledger = ledgerOf(robot);
+  const before = {
+    stats: { Win: 0, lose: 0, draw: 0, ...robot.stats },
+    score: robot.score ?? 0,
+    credits: (robot.credits ?? []).reduce((sum, c) => sum + c.amount, 0),
+    money: ledger.money,
+    parts: [...ledger.parts],
+  };
+  robot.stats = { Win: 0, lose: 0, draw: 0 };
+  robot.score = 0;
+  robot.credits = [];
+  for (const m of Object.values(store.db.matches ?? {})) {
+    if (m.host !== robot.robotid && m.guest !== robot.robotid) continue;
+    m.closed = true;
+    (m.settled ||= {})[robot.robotid] = true;
+  }
+  if (propertyList !== undefined) {
+    robot.propertyList = propertyList;
+    robot.ledger = ledgerFor(propertyList);
+  }
+  store.save();
+  return before;
 }

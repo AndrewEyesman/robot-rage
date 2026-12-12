@@ -17,6 +17,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import WebSocket from "ws";
 import { buildMessage, parseEnvelope } from "../server/relay.mjs";
@@ -868,6 +869,21 @@ try {
     db = JSON.parse(readFileSync(file, "utf8"));
     assert.deepEqual(db.bans.map((x) => x.address), ["192.0.2.7"]);
     assert.notEqual((await moderate(["kick", "nobody@test", "--data", file])).code, 0);
+    // A reset wipes the robot's record, its queued credits and unpaid prizes; other robots keep theirs.
+    db = JSON.parse(readFileSync(file, "utf8"));
+    Object.assign(db.robots[8], { stats: { Win: 25, lose: 0, draw: 0 }, score: 250, credits: [{ amount: 30, reason: "admin grant", at: 1 }] });
+    db.robots[9] = { robotid: 9, memberId: 9, robotname: "Bystander", stats: { Win: 2, lose: 1, draw: 0 }, score: 20 };
+    db.matches = { 40: { id: "40", host: 8, guest: 9, rounds: 3, tally: { 8: { won: 3, lost: 0, draw: 0 }, 9: { won: 0, lost: 3, draw: 0 } }, pending: {}, settled: {} } };
+    writeFileSync(file, JSON.stringify(db));
+    const reset = await moderate(["reset", "Pest", "--data", file]);
+    assert.equal(reset.code, 0, reset.out);
+    assert.match(reset.out, /was: 25 won, 0 lost, 0 drawn, score 250, 30 credits queued/);
+    await sleep(400);
+    db = JSON.parse(readFileSync(file, "utf8"));
+    assert.deepEqual([db.robots[8].stats, db.robots[8].score, db.robots[8].credits], [{ Win: 0, lose: 0, draw: 0 }, 0, []]);
+    assert.deepEqual([db.robots[9].stats, db.robots[9].score], [{ Win: 2, lose: 1, draw: 0 }, 20]);
+    assert.deepEqual([db.matches[40].closed, db.matches[40].settled], [true, { 8: true }], "no prize for the match it won");
+    assert.notEqual((await moderate(["reset", "Nobody", "--data", file])).code, 0);
   });
 
   await step("logs: no passwords or session ids", async () => {
@@ -1401,6 +1417,47 @@ try {
     assert.match(offline.out, /Hostbot reported Thirdbot/);
     assert.match(offline.out, / {2}\| Hostbot: you voided that/);
     assert.notEqual((await tool(["reports", "--url", HTTP4], { ADMIN_TOKEN: "" })).code, 0, "no token, no reports");
+  });
+
+  await step("moderation: a reset wipes a boosted record online; --from puts its saved data back from a backup and kicks the owner", async () => {
+    const tool = (args, env = { ADMIN_TOKEN }) =>
+      new Promise((resolve) => {
+        const child = spawn(process.execPath, [join(ROOT, "scripts/moderate.mjs"), ...args], { env: { ...process.env, ...env } });
+        let out = "";
+        child.stdout.on("data", (d) => (out += d));
+        child.stderr.on("data", (d) => (out += d));
+        child.on("close", (code) => resolve({ code, out }));
+      });
+    const won = (await card4(p)).win;
+    assert.ok(won > 0, "Hostbot has ranked wins to reset");
+    const lost = (await card4(q)).lose;
+    assert.ok(lost > 0, "Guestbot has ranked losses");
+    // No token, no reset; a robot that isn't there.
+    assert.equal(prop(await mainAsp({ action: "adminreset", who: q.robotname }, HTTP4), "err"), "-1");
+    assert.notEqual((await tool(["reset", "Guestbot", "--url", HTTP4], { ADMIN_TOKEN: "" })).code, 0, "no token, no reset");
+    assert.equal(prop(await mainAsp({ action: "adminreset", who: "Nobody", token: ADMIN_TOKEN }, HTTP4), "err"), "-1");
+    // The record alone: the owner stays logged in.
+    const plain = await tool(["reset", "Guestbot", "--url", HTTP4]);
+    assert.equal(plain.code, 0, plain.out);
+    assert.match(plain.out, new RegExp(`was: \\d+ won, ${lost} lost`));
+    assert.match(plain.out, /sessions: 0/);
+    assert.deepEqual(await card4(q), { win: 0, lose: 0 });
+    assert.equal(prop(await mainAsp({ action: "getmyrobots", sessionid: q.sid }, HTTP4), "err"), "0", "still logged in");
+    // From a backup (gzipped, as the backup service writes them): Hostbot's saved data as it was then.
+    const before = "[#robotDescription: [#ram: [#r1], #torn: [], #hjul: [#h2], #motor: [#ma1], #batteri: [#b1], #vapen: [], #wpnPos: [], #special: [], #ammunition: []], #inventory: [], #money: 50, #space: 100, #spaceleft: 10, #maxSpeed: 40, #pansar: 50, #info1: 1062, #saveMap: 0, #soldweapons: []]";
+    const backup = join(dataDir4, "db-backup.json.gz");
+    writeFileSync(backup, gzipSync(JSON.stringify({ robots: { [p.robotid]: { robotid: p.robotid, robotname: p.robotname, propertyList: before } } })));
+    const restored = await tool(["reset", "Hostbot", "--from", backup, "--url", HTTP4]);
+    assert.equal(restored.code, 0, restored.out);
+    assert.match(restored.out, new RegExp(`was: ${won} won`));
+    assert.match(restored.out, /now: money 50, parts b1 h2 ma1 r1/);
+    assert.match(restored.out, /sessions: [1-9]/);
+    assert.deepEqual(await card4(p), { win: 0, lose: 0 });
+    assert.equal(prop(await mainAsp({ action: "getmyrobots", sessionid: p.sid }, HTTP4), "err"), "18", "the owner is logged out");
+    const sid = prop(await mainAsp({ action: "loginmember", membername: "p@test", password: "pw" }, HTTP4), "sid");
+    assert.match(await mainAsp({ action: "getrobot", sessionid: sid, robotid: p.robotid }, HTTP4), /#money: 50,/);
+    assert.ok(!(await mainAsp({ action: "gethiscore" }, HTTP4)).includes("Hostbot"), "off the highscore");
+    assert.notEqual((await tool(["reset", "Nobody", "--from", backup, "--url", HTTP4])).code, 0, "a robot the backup doesn't have");
   });
 
   console.log(`\n${results.length} checks passed`);

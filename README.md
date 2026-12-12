@@ -195,11 +195,18 @@ node scripts/moderate.mjs ban <who> [--days 7] [--reason "..."] [--ip]
 node scripts/moderate.mjs unban <who>        # or: unban --id <ban id from list>
 node scripts/moderate.mjs record <who>       # ranked rounds, voids against it, recent matches
 node scripts/moderate.mjs reports [--limit 20]   # abuse reports, each with its match and chat
+node scripts/moderate.mjs reset <robot> [--from <backup>]   # wipe a boosted ranked record
 ```
 
 A few voids mean nothing (lag causes them). Look for an account that voids far more of
 its rounds than others do, against several opponents, and read the reports' matches
 before banning.
+
+`reset` takes a robot (name or id) back to no wins, losses, draws or score, drops its
+queued credits and unpaid prizes, and ends its matches. `--from` also puts back its saved
+data (money and parts) as a backup has it (`db.json` or a `db-*.json.gz` from the backup
+service), taking back what a boosted record paid for; online, that kicks its owner, so a
+client holding the old copy can't save over it. The voids counted against the account stay.
 
 A kick ends the account's sessions and closes its lobby and match sockets; a ban does that
 and keeps it out: a banned account can't log in or join the lobby, a banned address can't
