@@ -210,7 +210,7 @@ async function unitChecks() {
     assert.deepEqual([retired.enabled, retired.isBot(steel.robotid), retired.protectedName("steelmarrow ")], [false, true, true]);
     assert.equal(retired.refused("Steelmarrow", player, "10.55.1.1"), "Bot session required");
     assert.equal(call(retired, { action: "getbots" }), "[#err: 0, #names: []]");
-    assert.match(call(retired, { action: "getrobotall", robotid: steel.robotid }), /#aibot: 1, #botcredits: 100\]$/);
+    assert.match(call(retired, { action: "getrobotall", robotid: steel.robotid }), /#aibot: 1, #botcredits: 50\]$/);
     done();
   });
 
@@ -452,7 +452,7 @@ async function unitChecks() {
     const w = botWorld();
     const bots = w.call({ action: "getbots" });
     assert.equal(bots, '[#err: 0, #names: ["RageBot"]]');
-    assert.match(w.call({ action: "getrobotall", robotid: w.botId }), /#aibot: 1, #botcredits: 100\]$/);
+    assert.match(w.call({ action: "getrobotall", robotid: w.botId }), /#aibot: 1, #botcredits: 50\]$/);
     assert.ok(!w.call({ action: "getrobotall", robotid: w.id }).includes("aibot"));
     // Without bots, no names.
     const { store, done } = tempStore();

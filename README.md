@@ -145,7 +145,7 @@ opponent as the winner. Against trading wins between one person's accounts,
 `RANKED_PER_PAIR_PER_DAY` limits the ranked matches two accounts play each other a day
 (later ones play unranked); it's off (0) by default while there are few players.
 A ranked robot's match with a bot in its ranking band ([docs/bots.md](docs/bots.md)) pays credits only, counted
-the same way (the bot worker reports too), up to `BOT_CREDITS_PER_DAY` (100) an account a
+the same way (the bot worker reports too), up to `BOT_CREDITS_PER_DAY` (50) an account a
 UTC day.
 
 **Voids** are kept for a moderator, not decided on. A modified client can still void a

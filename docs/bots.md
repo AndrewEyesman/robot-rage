@@ -129,7 +129,7 @@ reports every round** with `setrobotscore` (`user1id` the bot's robot, `user2id`
 player's, `winner` a robot id or 0 for a tie) within 30 s of the player's arena, and a
 round counts only when the two agree. A player who won at least as many confirmed rounds
 as they lost gets 10 credits per round won, as in a ranked match, cut to what's left of
-their account's `BOT_CREDITS_PER_DAY` (100 by default; the day starts at 00:00 UTC; 0
+their account's `BOT_CREDITS_PER_DAY` (50 by default; the day starts at 00:00 UTC; 0
 makes every bot match practice, paying nothing). A void in a bot match counts against
 nobody (the worker's simulation can disagree with a player's arena); the bot's side never
 earns. Only the bot's claim can be a walkover: a player who leaves loses the round, but a
@@ -137,7 +137,7 @@ player's claim when the bot vanishes (a worker restart) counts nothing. So a mod
 (or anyone holding a bot's token) can pay an account at most its daily limit.
 
 The port's lobby says so on the bot's card ("This robot is a bot. You will fight for
-credits only, up to 100 a day.", the number from `getrobotall`'s `#botcredits`) and in a
+credits only, up to 50 a day.", the number from `getrobotall`'s `#botcredits`) and in a
 bot's challenge, and its arena reports the rounds (`#botgame`). A match with a bot in
 another ranking band is a friendly: nothing counts, the reports are ignored (neither side
 sends any), and the card says "This bot is NOT in your ranking class. You will only fight
