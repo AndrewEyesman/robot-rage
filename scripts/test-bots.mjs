@@ -4,8 +4,9 @@
 //   1. in-process: the tiers' builds, the paint jobs, BOT_CONFIG_FILE's validation and
 //      seeding, a clash with a player's login or robot (an error, the player untouched),
 //      retired bots, the bots' names refused to new robots with or without configuration,
-//      the provisioning script, bot matches as practice (friendlies: nothing counts) and
-//      bots off the highscore, the actions a bot session may use, getbots and #aibot;
+//      the provisioning script, bot matches for credits only (agreed rounds, a daily
+//      limit per account; friendlies for unranked robots or with the limit at 0) and bots
+//      off the highscore, the actions a bot session may use, getbots, #aibot and #botcredits;
 //   2. over a real game server: no bot endpoint without configuration; tokens, the
 //      reservations of a bot's login, nick, robot and relay address (each refusal's
 //      reason), the bot session in the header and as PASS, nicks the game would read as
@@ -209,7 +210,7 @@ async function unitChecks() {
     assert.deepEqual([retired.enabled, retired.isBot(steel.robotid), retired.protectedName("steelmarrow ")], [false, true, true]);
     assert.equal(retired.refused("Steelmarrow", player, "10.55.1.1"), "Bot session required");
     assert.equal(call(retired, { action: "getbots" }), "[#err: 0, #names: []]");
-    assert.match(call(retired, { action: "getrobotall", robotid: steel.robotid }), /#aibot: 1\]$/);
+    assert.match(call(retired, { action: "getrobotall", robotid: steel.robotid }), /#aibot: 1, #botcredits: 100\]$/);
     done();
   });
 
@@ -271,12 +272,12 @@ async function unitChecks() {
   });
 
   /** A store with one bot (its real bot session) and a player, behind createApi. */
-  function botWorld({ tier = 0, playerScore, preset } = {}) {
+  function botWorld({ tier = 0, playerScore, preset, limits = {} } = {}) {
     const t = tempStore();
     const token = newToken();
     const bots = new BotIdentities(t.store, [{ login: "ragebot@bot.robotrage", robotName: "RageBot", address: "10.0.0.0", tier, tokenSha256: digest(token) }]);
     const logs = [];
-    const api = createApi(t.store, (...a) => logs.push(a.join(" ")), { limits: loadLimits({ REPORT_WINDOW_SEC: "1", WALKOVER_SEC: "1" }), bot: bots });
+    const api = createApi(t.store, (...a) => logs.push(a.join(" ")), { limits: loadLimits({ REPORT_WINDOW_SEC: "1", WALKOVER_SEC: "1", ...limits }), bot: bots });
     const call = (fields) => api(fields, { address: "127.0.0.1" });
     const botSession = bots.exchange(`Bearer ${token}`, "127.0.0.1").body;
     const botId = botSession.robot.robotid;
@@ -293,9 +294,9 @@ async function unitChecks() {
     return { ...t, api, call, logs, bots, botSession, botId, bot, sid, id, human, start, botReport, report, match };
   }
 
-  await step("results: every bot match is practice, a friendly: agreeing, disagreeing and lone reports from either side are answered and ignored; no score, stats, prize or void; bots aren't on the highscore", async () => {
-    // A ranked player in the bot's band, one in another band, and an unranked robot (a preset).
-    const cases = [["same band", { playerScore: 200 }], ["other band", { playerScore: 600 }], ["unranked robot", { preset: "500" }]];
+  await step("results: an unranked robot's bot match, and any with BOT_CREDITS_PER_DAY=0, is practice, a friendly: agreeing, disagreeing and lone reports from either side are answered and ignored; no score, stats, prize or void; bots aren't on the highscore", async () => {
+    // An unranked robot (a preset), and ranked players in and out of the bot's band with no bot credits.
+    const cases = [["unranked robot", { preset: "500" }], ["no bot credits, same band", { playerScore: 200, limits: { BOT_CREDITS_PER_DAY: "0" } }], ["no bot credits, other band", { playerScore: 600, limits: { BOT_CREDITS_PER_DAY: "0" } }]];
     await Promise.all(cases.map(async ([label, options]) => {
       const w = botWorld(options);
       const score = w.human.score ?? 0;
@@ -304,7 +305,7 @@ async function unitChecks() {
       assert.equal(prop(w.call({ action: "getrobotall", robotid: w.botId }), "preset"), "", "a bot's robot is ranked");
       assert.equal(prop(w.start(), "err"), "0");
       const m = w.match();
-      assert.deepEqual([m.unranked, m.friendly, m.bot, m.samePreset], [true, true, true, undefined], label);
+      assert.deepEqual([m.unranked, m.friendly, m.bot, m.botCredits, m.samePreset], [true, true, true, undefined, undefined], label);
       assert.ok(w.logs.some((l) => l.includes("(a bot: practice)")), label);
       // Agreeing reports for each side and a tie, then disagreeing ones, then a lone claim.
       for (const winner of [w.id, w.botId, 0]) {
@@ -330,6 +331,96 @@ async function unitChecks() {
       }
       w.done();
     }));
+  });
+
+  await step("results: a ranked robot's bot match pays credits only: rounds count when the player and the bot agree, 10 per round won if won >= lost; no score, stats or void counts; disagreeing and lone reports count nothing, against nobody; any ranking band", async () => {
+    const cases = [["same band", { playerScore: 200 }], ["other band", { playerScore: 600 }]];
+    await Promise.all(cases.map(async ([label, options]) => {
+      const w = botWorld(options);
+      const score = w.human.score;
+      const money = Number(prop(w.call({ action: "getrobot", sessionid: w.sid, robotid: w.id }), "money"));
+      assert.equal(prop(w.start(), "err"), "0");
+      const m = w.match();
+      assert.deepEqual([m.unranked, m.friendly, m.bot, m.botCredits], [true, undefined, true, true], label);
+      assert.ok(w.logs.some((l) => l.includes("(a bot: credits only)")), label);
+      // Agreed: the player, the bot, a tie, the player (either side may report first).
+      for (const [i, winner] of [w.id, w.botId, 0, w.id].entries()) {
+        const [first, second] = i % 2 ? [w.report, w.botReport] : [w.botReport, w.report];
+        assert.equal(prop(first(winner), "err"), "0");
+        assert.equal(prop(second(winner), "err"), "0");
+      }
+      assert.deepEqual([m.rounds, m.tally[w.id], m.tally[w.botId]], [4, { won: 2, lost: 1, draw: 1 }, { won: 1, lost: 2, draw: 1 }], label);
+      // Disagreeing reports, then the player's lone claim and the bot vanishing (a worker
+      // restart): no walkover in a bot match for the player; void, against nobody.
+      w.report(w.id);
+      w.botReport(w.botId);
+      w.report(w.id);
+      w.api.playerLeft("RageBot", "Human");
+      await sleep(1200);
+      w.call({ action: "getrobot", sessionid: w.sid, robotid: w.id }); // the lone claim expires (settle waits for it)
+      await sleep(1400);
+      assert.equal(m.rounds, 4, label);
+      assert.ok(m.voids?.some((v) => v.kind === "disagreed" && v.blamed.length === 0), label);
+      assert.ok(m.voids?.some((v) => v.kind === "unanswered" && v.blamed.length === 0), label);
+      assert.ok(!w.logs.some((l) => l.includes("walkover")), label);
+      assert.ok(w.logs.some((l) => l.includes("(nobody's: a bot match)")), label);
+      assert.equal(w.store.db.records?.[w.human.memberId]?.disagreed ?? 0, 0, `${label}: no void counts`);
+      // The prize: 2 rounds won, 2 x 10; nothing else changes.
+      const loaded = w.call({ action: "getrobot", sessionid: w.sid, robotid: w.id });
+      assert.equal(Number(prop(loaded, "money")), money + 20, `${label}: the prize`);
+      assert.deepEqual([w.human.stats ?? null, w.bot.stats ?? null, w.human.score, w.bot.score], [null, null, score, tierBot(0).score], label);
+      assert.ok(!w.call({ action: "gethiscore", sessionid: w.sid }).includes("RageBot"));
+      w.done();
+    }));
+  });
+
+  await step("results: a player who quits a bot match loses the round (the bot's walkover), which can only lower the prize", async () => {
+    const w = botWorld({ playerScore: 0 });
+    const money = Number(prop(w.call({ action: "getrobot", sessionid: w.sid, robotid: w.id }), "money"));
+    w.start();
+    const m = w.match();
+    w.botReport(w.id);
+    w.report(w.id);
+    w.botReport(w.botId);
+    w.api.playerLeft("Human", "RageBot");
+    await sleep(1600);
+    assert.deepEqual([m.rounds, m.closed, m.tally[w.id]], [2, true, { won: 1, lost: 1, draw: 0 }]);
+    assert.ok(w.logs.some((l) => l.includes("(walkover: the other side left)")));
+    assert.equal(Number(prop(w.call({ action: "getrobot", sessionid: w.sid, robotid: w.id }), "money")), money + 10, "1-1: 10");
+    w.done();
+  });
+
+  await step("results: bot credits stop at BOT_CREDITS_PER_DAY an account (a second robot shares it), the last prize cut to what's left; a lost match pays nothing; the next UTC day starts again", async () => {
+    const w = botWorld({ playerScore: 0, limits: { BOT_CREDITS_PER_DAY: "50" } });
+    const second = Number(prop(w.call({ action: "createrobot", sessionid: w.sid, robotname: "Humantwo" }), "robotid"));
+    w.call({ action: "setrobot", sessionid: w.sid, robotid: second, proplist: STARTING, economy: 1 });
+    const moneyOf = (id) => Number(prop(w.call({ action: "getrobot", sessionid: w.sid, robotid: id }), "money"));
+    /** A whole match against the bot by `id`, each round's winner in turn, both sides agreeing. */
+    const play = (id, winners) => {
+      w.call({ action: "setrwgames", sessionid: w.botSession.sid, gamegescription: toLingo({ server: w.botId, client: id }) });
+      for (const winner of winners) {
+        w.call({ action: "setrobotscore", sessionid: w.botSession.sid, robotid: w.botId, user1id: w.botId, user2id: id, winner });
+        w.call({ action: "setrobotscore", sessionid: w.sid, robotid: id, user1id: id, user2id: w.botId, winner });
+      }
+      assert.ok(w.match().closed);
+    };
+    const start = [moneyOf(w.id), moneyOf(second)];
+    play(w.id, [w.id, w.id, w.id]);
+    assert.equal(moneyOf(w.id), start[0] + 30, "3-0: 30");
+    play(w.id, [w.botId, w.botId, w.botId]);
+    assert.equal(moneyOf(w.id), start[0] + 30, "0-3: nothing");
+    play(second, [w.botId, second, w.botId, second, second]);
+    assert.equal(moneyOf(second), start[1] + 20, "the second robot: 3-2, 30 cut to the 20 left");
+    assert.ok(w.logs.some((l) => l.includes("bot credits limited") && l.includes("20 of 30")));
+    play(w.id, [w.id, w.id, w.id]);
+    assert.equal(moneyOf(w.id), start[0] + 30, "the day's limit reached: nothing");
+    assert.equal(w.store.db.botCredits[w.human.memberId].paid, 50);
+    // The next UTC day.
+    w.store.db.botCredits[w.human.memberId].day = "2000-01-01";
+    play(w.id, [w.id, w.id, w.id]);
+    assert.equal(moneyOf(w.id), start[0] + 60, "a new day: 30 again");
+    assert.equal(w.store.db.botCredits[w.human.memberId].paid, 30);
+    w.done();
   });
 
   await step("bot sessions: only the playing actions; a bot's match starts only with its own session; its paint map can't be overwritten", async () => {
@@ -361,7 +452,7 @@ async function unitChecks() {
     const w = botWorld();
     const bots = w.call({ action: "getbots" });
     assert.equal(bots, '[#err: 0, #names: ["RageBot"]]');
-    assert.match(w.call({ action: "getrobotall", robotid: w.botId }), /#aibot: 1\]$/);
+    assert.match(w.call({ action: "getrobotall", robotid: w.botId }), /#aibot: 1, #botcredits: 100\]$/);
     assert.ok(!w.call({ action: "getrobotall", robotid: w.id }).includes("aibot"));
     // Without bots, no names.
     const { store, done } = tempStore();

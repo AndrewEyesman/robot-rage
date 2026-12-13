@@ -45,6 +45,7 @@ export class IrcLoginFramescript extends Behavior {
     gl.setaProp(sym('CurrentRoom'), 0);
     gl.setaProp(sym('RoomList'), new LList());
     gl.setaProp(sym('rankgame'), 0);
+    gl.setaProp(sym('botgame'), 0);
     ud.setaProp(sym('rank'), getrankingindex(dot(ud, 'score')));
     (G.gGameGlobals as LPropList).setaProp(sym('SmusServerIP'), dot(G.gVersionList, 'smusip', 'version'));
     DisconnectFromSMUS();

@@ -123,6 +123,11 @@ export function rankatspel(): number {
   return 0;
 }
 
+/** A ranked robot's match with a bot (lobby060_ getRankClass): its rounds are reported, and it pays credits only (server/results.mjs). */
+export function botMatch(): boolean {
+  return !voidp(G.gLobbydata) && eq(getaProp(G.gLobbydata, sym('botgame')), 1);
+}
+
 /** A match between two unranked robots of one preset (lobby060_ getRankClass): its rounds are reported for their records. */
 export function presetMatch(): boolean {
   return !voidp(G.gLobbydata) && eq(getaProp(G.gLobbydata, sym('presetgame')), 1);

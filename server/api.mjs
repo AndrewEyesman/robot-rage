@@ -31,9 +31,10 @@
 // chat, for a moderator (moderation.mjs); never decided on automatically.
 //
 // Bots (bots/identities.mjs, `bot`; docs/bots.md): server-defined robots played by an
-// external worker with a bot session, which may use only BOT_ACTIONS. Bots are for
-// practice: every match with one is a friendly (results.mjs), with no score, stats or
-// prize; a bot's score is its tier's (bots/tiers.mjs), and bots aren't on the highscore.
+// external worker with a bot session, which may use only BOT_ACTIONS. A ranked robot's
+// match with a bot pays credits only, up to BOT_CREDITS_PER_DAY an account (results.mjs),
+// and changes no score or stats; a bot's score is its tier's (bots/tiers.mjs), and bots
+// aren't on the highscore.
 
 import { createHash } from "node:crypto";
 import { toLingo, raw, parseLingo, LingoPropList } from "./lingo.mjs";
@@ -92,6 +93,7 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
     reportWindowMs: limits.reportWindowMs,
     walkoverMs: limits.walkoverMs,
     rankedPerPairPerDay: limits.rankedPerPairPerDay,
+    botCreditsPerDay: limits.botCreditsPerDay,
     isBot,
     onRound(winner, own, opponent) {
       if (winner === own.robotid) recordWin(own, opponent);
@@ -284,8 +286,8 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
         propertyList: raw(robot.propertyList || "[]"),
         GameStats: raw(gameStatsOf(robot)),
         map: robot.map ?? "",
-        // A bot's card (the port's lobby): "Type: AI BOT".
-        ...(isBot(robot.robotid) ? { aibot: 1 } : {}),
+        // A bot's card (the port's lobby): "Type: AI BOT", and the credits a day its matches can pay.
+        ...(isBot(robot.robotid) ? { aibot: 1, botcredits: limits.botCreditsPerDay } : {}),
       };
     },
 
@@ -745,7 +747,8 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
 }
 
 const ADMIN = new Set(["admingrant", "adminkick", "adminban", "adminunban", "adminbans", "adminrecord", "adminreports", "adminreset"]);
-// What a bot session may do: look at robots, start matches it hosts, report rounds (answered
-// and ignored: results.mjs), log out.
+// What a bot session may do: look at robots, start matches it hosts, report rounds (a
+// round of a match that pays credits counts when the player's report agrees: results.mjs),
+// log out.
 const BOT_ACTIONS = new Set(["getrobotall", "getbots", "setrwgames", "setrobotscore", "logoutmember"]);
 const TOO_MANY = Object.freeze({ status: 429, body: "Too many requests; try again later.\n" });

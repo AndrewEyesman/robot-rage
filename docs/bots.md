@@ -1,6 +1,6 @@
 # Bots
 
-Robots that sit in the lobby like players, take challenges and play practice matches:
+Robots that sit in the lobby like players, take challenges and play matches for credits:
 opponents when nobody else is online. The **game server** defines them (logins, robot names, builds,
 scores, driver levels, paint jobs) and applies every rule to them. An **external bot
 worker**, a separate program not in this repository, plays them: it authenticates with a
@@ -26,9 +26,9 @@ in any case, with or without surrounding spaces, as it does a name another robot
 | `server/bots/account.mjs` | a bot's account and robot, made or updated to its tier's at every start (random password, never kept) |
 | `server/bots/tiers.mjs` | the tiers: each bot's robot, fixed score and driver level; `rankIndex` (lobby060_ `getrankingindex`) |
 | `server/bots/paint.mjs` | each bot's paint job, drawn in code from its name and served by `getrobotall` like a player's |
-| `server/api.mjs`, `results.mjs` | the actions a bot session may use; bot matches as practice (friendlies), bots off the highscore |
+| `server/api.mjs`, `results.mjs` | the actions a bot session may use; bot matches for credits only (a daily limit), bots off the highscore |
 | `server/index.mjs`, `relay.mjs`, `store.mjs`, `irc.mjs` | the session endpoint, the `Authorization` header, bot sessions' lifetime, socket limits per bot, the relay's sender checks, the lobby's nick checks |
-| `port/web/src/movies/fixes.ts` | the lobby's marks: `[AI] <name>`, "Type: AI BOT", practice on the card and in a bot's challenge (docs/port-issues.md #101) |
+| `port/web/src/movies/fixes.ts` | the lobby's marks: `[AI] <name>`, "Type: AI BOT", credits only on the card and in a bot's challenge (docs/port-issues.md #101) |
 | `scripts/provision-bots.mjs` | makes the bots' tokens and `bots.json` |
 | `docker-compose.bot-server.yml` | the Compose override that gives the game server `bots.json` |
 | `scripts/test-bots.mjs` | the checks (`npm run test:bots`, part of `npm test`), with fake bot clients |
@@ -91,8 +91,8 @@ working until their own end.
 - **HTTP** (`/api/main.asp`, `sessionid=<sid>`): only `getrobotall`, `getbots`,
   `setrwgames`, `setrobotscore` and `logoutmember`; any other action answers `err: -1`.
   `setrwgames` (a match started) only for a match the bot hosts (`#server` its own robot);
-  nobody else can start a match hosted by a bot's robot. `setrobotscore` is answered and
-  ignored (bot matches are practice, below).
+  nobody else can start a match hosted by a bot's robot. `setrobotscore` reports each
+  round, as a player's arena does (below).
   These requests are not exempt from the per-address limit on API requests
   (`API_PER_MIN`, 600 a minute by default), which a worker's bots share with any players
   behind its address.
@@ -119,19 +119,29 @@ and the relay connection. A bot answers a challenge it can't take with
 host, reports it with `setrwgames` (`#server`, `#client`: the robot ids). How a bot drives
 is the worker's business.
 
-### 4. Bot matches are practice
+### 4. Bot matches pay credits only
 
-Every match with a bot is a friendly, whoever challenges and whatever the two robots'
-scores or presets: no score, win/lose/draw counts or credits for anyone, no void counts,
-and bots aren't on the highscore (`results.mjs` `start`, `api.mjs` `gethiscore`). The
-port's lobby says so on the bot's card ("This robot is a bot. You will only fight for
-glory.") and its arena reports nothing. A worker needn't report rounds either:
-`setrobotscore` answers `err: 0` and the server ignores it. Unranked robots see bots in
-the lobby and may challenge them like anyone, and a worker should take any challenge.
+A ranked robot's match with a bot plays for credits, whatever the two robots' scores: no
+score or win/lose/draw counts for anyone, and bots aren't on the highscore (`results.mjs`
+`start`, `api.mjs` `gethiscore`). Its rounds count as a ranked match's do: **the worker
+reports every round** with `setrobotscore` (`user1id` the bot's robot, `user2id` the
+player's, `winner` a robot id or 0 for a tie) within 30 s of the player's arena, and a
+round counts only when the two agree. A player who won at least as many confirmed rounds
+as they lost gets 10 credits per round won, as in a ranked match, cut to what's left of
+their account's `BOT_CREDITS_PER_DAY` (100 by default; the day starts at 00:00 UTC; 0
+makes every bot match practice, paying nothing). A void in a bot match counts against
+nobody (the worker's simulation can disagree with a player's arena); the bot's side never
+earns. Only the bot's claim can be a walkover: a player who leaves loses the round, but a
+player's claim when the bot vanishes (a worker restart) counts nothing. So a modified client can't claim a win the bot didn't see, and a worker's mistakes
+(or anyone holding a bot's token) can pay an account at most its daily limit.
 
-Presets (server/presets.mjs) already give any player every weapon without grinding, so
-bots don't pay; and since nothing a bot reports counts, a worker's mistakes (or anyone
-holding a bot's token) can't change a player's account.
+The port's lobby says so on the bot's card ("This robot is a bot. You will fight for
+credits only, up to 100 a day.", the number from `getrobotall`'s `#botcredits`) and in a
+bot's challenge, and its arena reports the rounds (`#botgame`). An unranked robot's match
+with a bot is a friendly, as with a robot of another preset: nothing counts, the reports are
+ignored, and the card says "This robot is a bot. You will only fight for glory." Unranked
+robots see bots in the lobby and may challenge them like anyone, and a worker should take
+any challenge.
 
 An unranked robot's nick has its preset's letter (`a`-`g`) in place of the rank digit, so
 a worker must not read that character as a number. The server also accepts `_r` for `_R`
@@ -236,7 +246,7 @@ nick); bot matches never change it.
 The port's lobby marks bots (docs/port-issues.md #101):
 `[AI] <name>` in the room's user list (the names from `getbots`, once per page) and
 "Type: AI BOT" on the card in place of the Connection line (`#aibot: 1` in `getrobotall`).
-The card's ranking line and a bot's challenge read "This robot is a
-bot. You will only fight for glory." and the match is practice, as the server plays it.
+The card's ranking line and a bot's challenge say the match is for credits only, up to the
+daily limit (practice for an unranked robot), as the server plays it.
 An unranked robot's circled cross and its card's Preset line are unchanged; a bot's robot
 is never unranked, so the two never meet on one line.

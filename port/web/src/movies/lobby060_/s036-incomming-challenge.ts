@@ -68,8 +68,8 @@ export class IncommingChallenge extends Behavior {
       // An unranked robot on either side (movies/presets.ts): the challenger's preset is in its nick.
       const theirs = presetOfNick(dot(first, 'ircrobotname'));
       const mine = myPreset();
-      // A bot's match is practice (docs/bots.md), as its card says (getRankClass).
-      if (isBotName(namestring)) sx = 'This robot is a bot. You will only fight for glory.';
+      // A bot's match pays credits only, up to a daily limit (docs/bots.md), as its card says (getRankClass).
+      if (isBotName(namestring)) sx = mine ? 'This robot is a bot. You will only fight for glory.' : 'This robot is a bot. You will fight for credits only, up to a daily limit.';
       else if (theirs && mine && theirs.id === mine.id) sx = `Unranked ${theirs.name} robot, like yours. Wins and losses are recorded.`;
       else if (theirs) sx = `Unranked ${theirs.name} robot. You will only fight for glory.`;
       else if (mine) sx = 'Your robot is unranked. You will only fight for glory.';

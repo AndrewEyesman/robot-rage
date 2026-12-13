@@ -254,18 +254,21 @@ export function ReplaceWord(txt: LValue, src?: LValue, dst?: LValue): string {
  * Whether a match with this robot plays for points and credits (#rankgame), and the
  * card's sentence saying so. `tPreset`: the other robot's #preset; an unranked robot on
  * either side (movies/presets.ts) never plays a ranked match. `tBot`: the other robot is
- * a bot (movies/fixes.ts isBotReply), which is only for practice (server/results.mjs).
+ * a bot (movies/fixes.ts isBotReply): a ranked robot plays it for credits only, up to
+ * `tBotCredits` a day (#botgame: the arena reports the rounds; server/results.mjs).
  */
-export function getRankClass(tScore: LValue, tPreset?: LValue, tBot = false): string {
+export function getRankClass(tScore: LValue, tPreset?: LValue, tBot = false, tBotCredits = 0): string {
   const gl = G.gLobbydata as LPropList;
-  if (tBot) {
-    gl.setaProp(sym('presetgame'), 0);
-    gl.setaProp(sym('rankgame'), 0);
-    return 'This robot is a bot. You will only fight for glory.';
-  }
   // Whatever ?quirks says: the server decides the same (results.mjs).
   const theirs = presetById(tPreset);
   const mine = myPreset();
+  gl.setaProp(sym('botgame'), tBot && !mine && tBotCredits > 0 ? 1 : 0);
+  if (tBot) {
+    gl.setaProp(sym('presetgame'), 0);
+    gl.setaProp(sym('rankgame'), 0);
+    if (!mine && tBotCredits > 0) return `This robot is a bot. You will fight for credits only, up to ${tBotCredits} a day.`;
+    return 'This robot is a bot. You will only fight for glory.';
+  }
   // Two robots of one preset record their wins and losses (#presetgame: the arena reports the rounds).
   gl.setaProp(sym('presetgame'), theirs && mine && theirs.id === mine.id ? 1 : 0);
   if (theirs || mine) {

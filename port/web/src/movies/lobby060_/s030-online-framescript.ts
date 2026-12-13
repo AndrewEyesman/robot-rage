@@ -6,7 +6,7 @@
 
 import { Behavior, G, dot, go, measure, member, netDone, netError, netTextResult, pass, postNetText, put, scriptError, sendAllSprites, sendSprite, the } from '../../director';
 import {
-  EMPTY, LList, LPropList, LingoError, TAB, chars, item, itemDelimiter, lingoString, numToChar, random, setItemDelimiter, sym, value,
+  EMPTY, LList, LPropList, LingoError, TAB, chars, item, itemDelimiter, lingoString, num, numToChar, random, setItemDelimiter, sym, value,
   voidp, type LSymbol, type LValue,
 } from '../../lingo';
 import { FormatUserName, Hex2Num, formatInternalUserName, getUserIpCode } from '../robotwars/s004-new-init';
@@ -491,7 +491,7 @@ export class OnlineFramescript extends Behavior {
     s = ReplaceWord(s, '<win>', dot(temp_list, 'GameStats', 'Win'));
     s = ReplaceWord(s, '<lose>', dot(temp_list, 'GameStats', 'lose'));
     s = ReplaceWord(s, '<draw>', dot(temp_list, 'GameStats', 'draw'));
-    s = ReplaceWord(s, '<rankclass>', getRankClass(dot(temp_list, 'score'), dot(temp_list, 'preset'), isBotReply(temp_list)));
+    s = ReplaceWord(s, '<rankclass>', getRankClass(dot(temp_list, 'score'), dot(temp_list, 'preset'), isBotReply(temp_list), num(dot(temp_list, 'botcredits'))));
     // A bot's card says so in place of its connection (docs/bots.md).
     if (isBotReply(temp_list)) s = s.replace(/Connection:(\s*)<connection> \(<ping>\)/, 'Type:$1AI BOT');
     s = ReplaceWord(s, '<ping>', dot(G.gRobotData, 'ping'));

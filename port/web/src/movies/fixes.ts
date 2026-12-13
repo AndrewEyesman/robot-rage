@@ -121,8 +121,10 @@
 //   as "[AI] <name>" and its robot card says "Type: AI BOT" where players' say
 //   "Connection: ..." (its relay ping says nothing about a player's own connection). The
 //   server names the bots (getbots, once per page; getrobotall's #aibot for the card).
-//   A match with a bot is practice, as the server plays it: the card and a bot's
-//   challenge say so, and getRankClass sets no #rankgame. An unranked
+//   A ranked robot's match with a bot pays credits only, up to the server's daily limit
+//   (getrobotall's #botcredits): the card and a bot's challenge say so, and getRankClass
+//   sets #botgame, not #rankgame, so the arena reports the rounds and pays the prize but
+//   changes no score (an unranked robot's match with a bot stays practice). An unranked
 //   robot's mark and card line are unchanged (a bot's robot is never unranked).
 
 import { G, TextualMember, dot, member, netDone, netError, netTextResult, player, setRelaySession } from '../director';

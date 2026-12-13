@@ -19,7 +19,7 @@ import { FilterBadLanguage, FilterBadLanguage2 } from '../robotwars/s065-badlang
 import { RobotWarsReceive, RobotWarsSend } from '../robotwars/s019-net-lingo';
 import { playsound } from '../robotwars/s030-soundscript';
 import { CameraScript } from './s007-camera-script';
-import { UpdateBatteryHeight, UpdatePansarWidth, VectorToPoint, presetMatch, rankatspel, theOVerlay } from './s006-arena-3d';
+import { UpdateBatteryHeight, UpdatePansarWidth, VectorToPoint, botMatch, presetMatch, rankatspel, theOVerlay } from './s006-arena-3d';
 import { eq, n, pget, pset, setSp, sp, world } from './util';
 
 // global gDelay, gTimeDiff, gBatt, gFrame, gGamePlace, gCamera, gLastReceivedTime,
@@ -585,8 +585,9 @@ export class MainFramescript {
         this.state = s('done');
         put('lost, dont send');
       }
-      // Unranked robots of one preset report too, for their records (movies/presets.ts).
-      if (!rankatspel() && !presetMatch()) {
+      // Unranked robots of one preset report too, for their records (movies/presets.ts), and
+      // a ranked robot's bot match, for its credits (the bot worker reports too).
+      if (!rankatspel() && !presetMatch() && !botMatch()) {
         this.state = s('done');
         put('not ranked, dont send');
       }

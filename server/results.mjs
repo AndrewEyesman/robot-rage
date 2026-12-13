@@ -47,10 +47,15 @@
 // owner next loads or saves the robot (after its last unconfirmed report has had
 // time to be confirmed); the prize becomes a pending credit (economy).
 //
-// Bots (bots/identities.mjs, `isBot`; docs/bots.md) are for practice: every match with
-// one is a friendly, like a match with an unranked robot. Nothing about it counts (no
-// score, stats or prize, no void), whatever either side reports, so nothing a bot
-// worker reports can change a player's account.
+// Bots (bots/identities.mjs, `isBot`; docs/bots.md): a ranked robot's match with one plays
+// for credits only, capped per account per UTC day (`botCreditsPerDay`; 0 makes every bot
+// match a friendly). Its rounds count as a ranked match's do, when the player's report and
+// the bot worker's agree, but change no score or stats; the prize is a ranked match's (10
+// per confirmed round won, if won >= lost), cut to what is left of the account's day. A
+// void in a bot match blames nobody (the worker's simulation can disagree with a player's
+// arena), and the bot's side never earns. Only the bot's claim can be a walkover (a player
+// who left loses the round); a player's claim when the bot vanishes counts nothing. An unranked robot's match with a bot is a
+// friendly, as with any robot of another preset.
 
 import { isUnranked } from "./presets.mjs";
 
@@ -64,19 +69,35 @@ const DAY_MS = 24 * 60 * 60_000;
 const MAX_VOIDS = 30; // the voids a match record keeps
 export const PRIZE_PER_ROUND = 10;
 
+/** The UTC day of a time, as YYYY-MM-DD: when the bot credit limit starts again. */
+export const utcDay = (now) => new Date(now).toISOString().slice(0, 10);
+
 /**
  * `onRound(winner, own, opponent)`: a ranked round counted (robots); `onRecord`: the
  * same for a round between two robots of one preset (wins and losses only). `robot(id)`: a
  * robot by id. `isBot(robotid)`: whether a robot is a bot's. `reportWindowMs`, `walkoverMs`,
- * `rankedPerPairPerDay` (0: no limit): limits.mjs.
+ * `rankedPerPairPerDay` (0: no limit), `botCreditsPerDay` (0: bot matches pay nothing): limits.mjs.
  */
-export function createResults(store, log, { onRound, onRecord = () => {}, robot = (id) => store.robot(id), isBot = () => false, reportWindowMs = REPORT_WINDOW_MS, walkoverMs = WALKOVER_MS, rankedPerPairPerDay = 0 }) {
+export function createResults(store, log, { onRound, onRecord = () => {}, robot = (id) => store.robot(id), isBot = () => false, reportWindowMs = REPORT_WINDOW_MS, walkoverMs = WALKOVER_MS, rankedPerPairPerDay = 0, botCreditsPerDay = 0 }) {
   const REPORT_WINDOW_MS = reportWindowMs;
   const WALKOVER_MS = walkoverMs;
   // A lone claim is void once it can be neither confirmed nor a walkover.
   const VOID_AFTER_MS = Math.max(REPORT_WINDOW_MS, WALKOVER_MS);
   const matches = () => (store.db.matches ||= {});
   const records = () => (store.db.records ||= {});
+  // Credits paid for bot matches today, by member id: { day, paid }.
+  const botCredits = () => (store.db.botCredits ||= {});
+
+  /** Up to `amount` of the bot credits left for robot `id`'s account today, taken from its day. */
+  function takeBotCredits(id, amount, now) {
+    const memberId = robot(id)?.memberId;
+    if (memberId === undefined) return 0;
+    const day = utcDay(now);
+    const e = botCredits()[memberId]?.day === day ? botCredits()[memberId] : (botCredits()[memberId] = { day, paid: 0 });
+    const taken = Math.max(0, Math.min(amount, botCreditsPerDay - e.paid));
+    e.paid += taken;
+    return taken;
+  }
 
   /**
    * Adds one to a field of the record of the account that owns robot `id`: its
@@ -98,6 +119,7 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
         n++;
       }
     }
+    for (const [memberId, e] of Object.entries(store.db.botCredits ?? {})) if (e.day !== utcDay(now)) delete botCredits()[memberId];
     if (n) store.save();
     return n;
   }
@@ -126,7 +148,9 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
     const unrankedRobot = isUnranked(host) || isUnranked(guest);
     const samePreset = isUnranked(host) && host.preset === guest.preset && !overLimit;
     const bot = isBot(host.robotid) || isBot(guest.robotid);
-    const friendly = bot || (unrankedRobot && !samePreset);
+    // A ranked robot against a bot plays for credits only; an unranked robot never earns.
+    const botPays = bot && !unrankedRobot && botCreditsPerDay > 0;
+    const friendly = (bot && !botPays) || (unrankedRobot && !samePreset);
     const unranked = bot || unrankedRobot || overLimit;
     const m = {
       id,
@@ -140,6 +164,7 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
       ...(samePreset ? { samePreset: true } : {}),
       ...(friendly ? { friendly: true } : {}),
       ...(bot ? { bot: true } : {}),
+      ...(botPays ? { botCredits: true } : {}),
       rounds: 0,
       tally: { [host.robotid]: { won: 0, lost: 0, draw: 0 }, [guest.robotid]: { won: 0, lost: 0, draw: 0 } },
       pending: {},
@@ -147,7 +172,7 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
     };
     matches()[id] = m;
     store.save();
-    log("match started", id, host.robotname, "vs", guest.robotname, authenticated ? "" : "(no session)", bot ? "(a bot: practice)" : unrankedRobot ? "(unranked robot)" : unranked ? `(unranked: ${today} ranked matches between these accounts today)` : "");
+    log("match started", id, host.robotname, "vs", guest.robotname, authenticated ? "" : "(no session)", botPays ? "(a bot: credits only)" : bot ? "(a bot: practice)" : unrankedRobot ? "(unranked robot)" : unranked ? `(unranked: ${today} ranked matches between these accounts today)` : "");
     return m;
   }
 
@@ -177,10 +202,11 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
    * the robot ids whose accounts the void counts against, as `kind`.
    */
   function voidRound(m, kind, reports, blamed, now) {
+    if (m.bot) blamed = [];
     (m.voids ||= []).push({ at: now, kind, reports, blamed });
     if (m.voids.length > MAX_VOIDS) m.voids.splice(0, m.voids.length - MAX_VOIDS);
     for (const id of blamed) bump(id, kind);
-    log("result void", m.id, kind, blamed.length ? `(${blamed.map(nameOf).join(", ")})` : "(nobody's: the claimant left first)");
+    log("result void", m.id, kind, blamed.length ? `(${blamed.map(nameOf).join(", ")})` : m.bot ? "(nobody's: a bot match)" : "(nobody's: the claimant left first)");
   }
 
   /**
@@ -223,6 +249,10 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
       const otherId = id === m.host ? m.guest : m.host;
       const theirLeave = m.left[otherId];
       const myLeave = m.left[id];
+      // A bot match pays only for rounds the bot agreed to: a player's lone claim is never a
+      // walkover (a worker restarting mid-round counts nothing); the bot's still is, as a
+      // player who quits a losing round loses it (it can only lower the player's prize).
+      if (m.bot && !isBot(id)) continue;
       if (theirLeave === undefined || Math.abs(claim.at - theirLeave) > WALKOVER_MS) continue;
       if (myLeave !== undefined && myLeave < theirLeave) continue;
       if (m.pending[otherId]) continue;
@@ -292,7 +322,8 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
 
   /**
    * Settle a robot's finished matches: the prize for each (10 per confirmed round
-   * won, if it won at least as many as it lost), once. A match is left for later
+   * won, if it won at least as many as it lost; a bot match's cut to what's left of the
+   * account's bot credits today), once. A match is left for later
    * while the robot's own last report still waits for the opponent's.
    */
   function settle(robotid, now = Date.now()) {
@@ -309,7 +340,13 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
       if (theirs && now - theirs.at <= REPORT_WINDOW_MS) continue;
       m.settled[robotid] = true;
       const { won, lost } = m.tally[robotid];
-      if (!m.unranked && won > 0 && won >= lost) prizes.push({ amount: PRIZE_PER_ROUND * won, reason: `match ${m.id}: ${won}-${lost}` });
+      if (m.botCredits && !isBot(robotid) && won > 0 && won >= lost) {
+        const prize = PRIZE_PER_ROUND * won;
+        const amount = takeBotCredits(robotid, prize, now);
+        const limited = amount < prize ? `, ${amount} of ${prize}: ${botCreditsPerDay} a day` : "";
+        if (limited) log("bot credits limited", m.id, nameOf(robotid), `${amount} of ${prize}`);
+        if (amount) prizes.push({ amount, reason: `match ${m.id}: ${won}-${lost} (bot${limited})` });
+      } else if (!m.unranked && won > 0 && won >= lost) prizes.push({ amount: PRIZE_PER_ROUND * won, reason: `match ${m.id}: ${won}-${lost}` });
     }
     if (prizes.length) store.save();
     return prizes;
