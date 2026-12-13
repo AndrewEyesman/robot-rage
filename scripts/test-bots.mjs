@@ -294,9 +294,9 @@ async function unitChecks() {
     return { ...t, api, call, logs, bots, botSession, botId, bot, sid, id, human, start, botReport, report, match };
   }
 
-  await step("results: an unranked robot's bot match, and any with BOT_CREDITS_PER_DAY=0, is practice, a friendly: agreeing, disagreeing and lone reports from either side are answered and ignored; no score, stats, prize or void; bots aren't on the highscore", async () => {
-    // An unranked robot (a preset), and ranked players in and out of the bot's band with no bot credits.
-    const cases = [["unranked robot", { preset: "500" }], ["no bot credits, same band", { playerScore: 200, limits: { BOT_CREDITS_PER_DAY: "0" } }], ["no bot credits, other band", { playerScore: 600, limits: { BOT_CREDITS_PER_DAY: "0" } }]];
+  await step("results: an unranked robot's bot match, a ranked robot's with a bot in another ranking band, and any with BOT_CREDITS_PER_DAY=0, is practice, a friendly: agreeing, disagreeing and lone reports from either side are answered and ignored; no score, stats, prize or void; bots aren't on the highscore", async () => {
+    // An unranked robot (a preset), a ranked player above and below the bot's band, and one in its band with no bot credits.
+    const cases = [["unranked robot", { preset: "500" }], ["band above", { playerScore: 600 }], ["band below", { tier: 1, playerScore: 100 }], ["no bot credits, same band", { playerScore: 200, limits: { BOT_CREDITS_PER_DAY: "0" } }]];
     await Promise.all(cases.map(async ([label, options]) => {
       const w = botWorld(options);
       const score = w.human.score ?? 0;
@@ -306,7 +306,7 @@ async function unitChecks() {
       assert.equal(prop(w.start(), "err"), "0");
       const m = w.match();
       assert.deepEqual([m.unranked, m.friendly, m.bot, m.botCredits, m.samePreset], [true, true, true, undefined, undefined], label);
-      assert.ok(w.logs.some((l) => l.includes("(a bot: practice)")), label);
+      assert.ok(w.logs.some((l) => l.includes(label.startsWith("band") ? "(a bot: practice, another ranking band)" : "(a bot: practice)")), label);
       // Agreeing reports for each side and a tie, then disagreeing ones, then a lone claim.
       for (const winner of [w.id, w.botId, 0]) {
         assert.equal(prop(w.botReport(winner), "err"), "0");
@@ -320,7 +320,7 @@ async function unitChecks() {
       w.api.playerLeft("Human", "RageBot");
       await sleep(1400);
       assert.deepEqual([m.rounds, m.voids, Object.keys(m.pending).length], [0, undefined, 0], label);
-      assert.deepEqual([w.human.stats ?? null, w.bot.stats ?? null, w.human.score ?? 0, w.bot.score], [null, null, score, tierBot(0).score], label);
+      assert.deepEqual([w.human.stats ?? null, w.bot.stats ?? null, w.human.score ?? 0, w.bot.score], [null, null, score, tierBot(options.tier ?? 0).score], label);
       assert.equal(w.store.db.records?.[w.human.memberId], undefined, `${label}: no void counts`);
       const loaded = w.call({ action: "getrobot", sessionid: w.sid, robotid: w.id });
       assert.equal(Number(prop(loaded, "money")), money, `${label}: no prize`);
@@ -333,8 +333,8 @@ async function unitChecks() {
     }));
   });
 
-  await step("results: a ranked robot's bot match pays credits only: rounds count when the player and the bot agree, 10 per round won if won >= lost; no score, stats or void counts; disagreeing and lone reports count nothing, against nobody; any ranking band", async () => {
-    const cases = [["same band", { playerScore: 200 }], ["other band", { playerScore: 600 }]];
+  await step("results: a ranked robot's match with a bot in its own ranking band pays credits only: rounds count when the player and the bot agree, 10 per round won if won >= lost; no score, stats or void counts; disagreeing and lone reports count nothing, against nobody", async () => {
+    const cases = [["band 0", { playerScore: 200 }], ["band 2", { tier: 2, playerScore: 600 }]];
     await Promise.all(cases.map(async ([label, options]) => {
       const w = botWorld(options);
       const score = w.human.score;
@@ -368,7 +368,7 @@ async function unitChecks() {
       // The prize: 2 rounds won, 2 x 10; nothing else changes.
       const loaded = w.call({ action: "getrobot", sessionid: w.sid, robotid: w.id });
       assert.equal(Number(prop(loaded, "money")), money + 20, `${label}: the prize`);
-      assert.deepEqual([w.human.stats ?? null, w.bot.stats ?? null, w.human.score, w.bot.score], [null, null, score, tierBot(0).score], label);
+      assert.deepEqual([w.human.stats ?? null, w.bot.stats ?? null, w.human.score, w.bot.score], [null, null, score, tierBot(options.tier ?? 0).score], label);
       assert.ok(!w.call({ action: "gethiscore", sessionid: w.sid }).includes("RageBot"));
       w.done();
     }));

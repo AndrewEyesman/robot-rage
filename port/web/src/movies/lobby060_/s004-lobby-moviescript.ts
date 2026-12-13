@@ -254,20 +254,23 @@ export function ReplaceWord(txt: LValue, src?: LValue, dst?: LValue): string {
  * Whether a match with this robot plays for points and credits (#rankgame), and the
  * card's sentence saying so. `tPreset`: the other robot's #preset; an unranked robot on
  * either side (movies/presets.ts) never plays a ranked match. `tBot`: the other robot is
- * a bot (movies/fixes.ts isBotReply): a ranked robot plays it for credits only, up to
- * `tBotCredits` a day (#botgame: the arena reports the rounds; server/results.mjs).
+ * a bot (movies/fixes.ts isBotReply): a ranked robot in its ranking class plays it for
+ * credits only, up to `tBotCredits` a day (#botgame: the arena reports the rounds;
+ * server/results.mjs).
  */
 export function getRankClass(tScore: LValue, tPreset?: LValue, tBot = false, tBotCredits = 0): string {
   const gl = G.gLobbydata as LPropList;
   // Whatever ?quirks says: the server decides the same (results.mjs).
   const theirs = presetById(tPreset);
   const mine = myPreset();
-  gl.setaProp(sym('botgame'), tBot && !mine && tBotCredits > 0 ? 1 : 0);
+  const sameClass = getranking(num(tScore)) === getranking(num(dot(G.gUserData, 'score')));
+  gl.setaProp(sym('botgame'), tBot && !mine && sameClass && tBotCredits > 0 ? 1 : 0);
   if (tBot) {
     gl.setaProp(sym('presetgame'), 0);
     gl.setaProp(sym('rankgame'), 0);
-    if (!mine && tBotCredits > 0) return `This robot is a bot. You will fight for credits only, up to ${tBotCredits} a day.`;
-    return 'This robot is a bot. You will only fight for glory.';
+    if (mine || tBotCredits <= 0) return 'This robot is a bot. You will only fight for glory.';
+    if (!sameClass) return 'This bot is NOT in your ranking class. You will only fight for glory.';
+    return `This robot is a bot. You will fight for credits only, up to ${tBotCredits} a day.`;
   }
   // Two robots of one preset record their wins and losses (#presetgame: the arena reports the rounds).
   gl.setaProp(sym('presetgame'), theirs && mine && theirs.id === mine.id ? 1 : 0);

@@ -47,17 +47,19 @@
 // owner next loads or saves the robot (after its last unconfirmed report has had
 // time to be confirmed); the prize becomes a pending credit (economy).
 //
-// Bots (bots/identities.mjs, `isBot`; docs/bots.md): a ranked robot's match with one plays
-// for credits only, capped per account per UTC day (`botCreditsPerDay`; 0 makes every bot
+// Bots (bots/identities.mjs, `isBot`; docs/bots.md): a ranked robot's match with one in its
+// own ranking band (as between players: lobby060_ getRankClass) plays for credits only, capped per account per UTC day (`botCreditsPerDay`; 0 makes every bot
 // match a friendly). Its rounds count as a ranked match's do, when the player's report and
 // the bot worker's agree, but change no score or stats; the prize is a ranked match's (10
 // per confirmed round won, if won >= lost), cut to what is left of the account's day. A
 // void in a bot match blames nobody (the worker's simulation can disagree with a player's
-// arena), and the bot's side never earns. Only the bot's claim can be a walkover (a player
+// arena), and the bot's side never earns. A match with a bot in another band, or an unranked
+// robot's, is a friendly. Only the bot's claim can be a walkover (a player
 // who left loses the round); a player's claim when the bot vanishes counts nothing. An unranked robot's match with a bot is a
 // friendly, as with any robot of another preset.
 
 import { isUnranked } from "./presets.mjs";
+import { rankIndex } from "./bots/tiers.mjs";
 
 export const REPORT_WINDOW_MS = 30_000; // default: a round's two reports must arrive this close together
 export const WALKOVER_MS = 60_000; // a walkover claim and the other side's leaving must be this close together
@@ -148,8 +150,9 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
     const unrankedRobot = isUnranked(host) || isUnranked(guest);
     const samePreset = isUnranked(host) && host.preset === guest.preset && !overLimit;
     const bot = isBot(host.robotid) || isBot(guest.robotid);
-    // A ranked robot against a bot plays for credits only; an unranked robot never earns.
-    const botPays = bot && !unrankedRobot && botCreditsPerDay > 0;
+    // A ranked robot against a bot in its own ranking band plays for credits only; an unranked robot never earns.
+    const sameBand = rankIndex(host.score ?? 0) === rankIndex(guest.score ?? 0);
+    const botPays = bot && !unrankedRobot && sameBand && botCreditsPerDay > 0;
     const friendly = (bot && !botPays) || (unrankedRobot && !samePreset);
     const unranked = bot || unrankedRobot || overLimit;
     const m = {
@@ -172,7 +175,7 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
     };
     matches()[id] = m;
     store.save();
-    log("match started", id, host.robotname, "vs", guest.robotname, authenticated ? "" : "(no session)", botPays ? "(a bot: credits only)" : bot ? "(a bot: practice)" : unrankedRobot ? "(unranked robot)" : unranked ? `(unranked: ${today} ranked matches between these accounts today)` : "");
+    log("match started", id, host.robotname, "vs", guest.robotname, authenticated ? "" : "(no session)", botPays ? "(a bot: credits only)" : bot ? `(a bot: practice${!unrankedRobot && !sameBand ? ", another ranking band" : ""})` : unrankedRobot ? "(unranked robot)" : unranked ? `(unranked: ${today} ranked matches between these accounts today)` : "");
     return m;
   }
 

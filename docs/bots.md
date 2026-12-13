@@ -121,7 +121,8 @@ is the worker's business.
 
 ### 4. Bot matches pay credits only
 
-A ranked robot's match with a bot plays for credits, whatever the two robots' scores: no
+A ranked robot's match with a bot in its own ranking band (as between players: the
+lobby's `getRankClass`, `rankIndex` here) plays for credits: no
 score or win/lose/draw counts for anyone, and bots aren't on the highscore (`results.mjs`
 `start`, `api.mjs` `gethiscore`). Its rounds count as a ranked match's do: **the worker
 reports every round** with `setrobotscore` (`user1id` the bot's robot, `user2id` the
@@ -137,9 +138,11 @@ player's claim when the bot vanishes (a worker restart) counts nothing. So a mod
 
 The port's lobby says so on the bot's card ("This robot is a bot. You will fight for
 credits only, up to 100 a day.", the number from `getrobotall`'s `#botcredits`) and in a
-bot's challenge, and its arena reports the rounds (`#botgame`). An unranked robot's match
-with a bot is a friendly, as with a robot of another preset: nothing counts, the reports are
-ignored, and the card says "This robot is a bot. You will only fight for glory." Unranked
+bot's challenge, and its arena reports the rounds (`#botgame`). A match with a bot in
+another ranking band is a friendly: nothing counts, the reports are ignored (neither side
+sends any), and the card says "This bot is NOT in your ranking class. You will only fight
+for glory." So is an unranked robot's match with a bot, as with a robot of another preset;
+its card says "This robot is a bot. You will only fight for glory." Unranked
 robots see bots in the lobby and may challenge them like anyone, and a worker should take
 any challenge.
 
@@ -247,6 +250,6 @@ The port's lobby marks bots (docs/port-issues.md #101):
 `[AI] <name>` in the room's user list (the names from `getbots`, once per page) and
 "Type: AI BOT" on the card in place of the Connection line (`#aibot: 1` in `getrobotall`).
 The card's ranking line and a bot's challenge say the match is for credits only, up to the
-daily limit (practice for an unranked robot), as the server plays it.
+daily limit (practice in another ranking class or for an unranked robot), as the server plays it.
 An unranked robot's circled cross and its card's Preset line are unchanged; a bot's robot
 is never unranked, so the two never meet on one line.
