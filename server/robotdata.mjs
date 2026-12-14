@@ -92,12 +92,15 @@ export function mapProblem(text) {
 /**
  * What's wrong with a new robot's name, or undefined: printable, no brackets (the
  * client's own rule, robot list "CreateRobot"), no quotes (Lingo strings can't hold
- * them), at most MAX_ROBOT_NAME characters.
+ * them), no < or > (the original lobby's placeholder swap looped forever on a name
+ * holding its own placeholder, "<username>", freezing anyone who opened its card; the
+ * port's lobby no longer does, but a page from before the fix still would), at most
+ * MAX_ROBOT_NAME characters.
  */
 export function robotNameProblem(name) {
   if (!name) return "empty";
   if (name.length > MAX_ROBOT_NAME) return "too long";
-  if (/[\x00-\x1f\x7f"[\]]/.test(name)) return "bad characters";
+  if (/[\x00-\x1f\x7f"[\]<>]/.test(name)) return "bad characters";
   return undefined;
 }
 

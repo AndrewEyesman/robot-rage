@@ -243,9 +243,17 @@ export function ReplaceWord(txt: LValue, src?: LValue, dst?: LValue): string {
   // getRankClass calls this with the text alone: Director's offset of an empty string
   // is 0 (the loop would never end otherwise), so the text comes back unchanged.
   if (s === EMPTY) return t;
-  while (offset(s, t) > 0) {
-    const p = offset(s, t);
-    t = chars(t, 1, p - 1) + lingoString(dst) + chars(t, p + s.length, t.length + s.length);
+  // The original searched again from the start after each replacement, so a value holding
+  // its own placeholder (a robot named "<username>", say) replaced it forever and froze
+  // the game of anyone who opened its card. The search goes on after the inserted text.
+  const d = lingoString(dst);
+  let from = 0;
+  for (;;) {
+    const p = offset(s, t.slice(from));
+    if (p <= 0) break;
+    const at = from + p - 1;
+    t = t.slice(0, at) + d + t.slice(at + s.length);
+    from = at + d.length;
   }
   return t;
 }

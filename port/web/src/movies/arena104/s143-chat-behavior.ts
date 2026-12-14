@@ -13,6 +13,11 @@ import { n, setLinesFixedLineSpace, setLinesFontSize, world } from './util';
 
 // global world, gUserData, gWonGames, gLostGames
 
+/** The longest chat line shown (a player's own: 90 characters and the robot's name). */
+const CHAT_LINE_MAX = 160;
+/** The chat lines kept in the history (the arena's abuse report sends its end). */
+const CHAT_HISTORY_LINES = 200;
+
 export class ChatBehavior extends Behavior {
   sp: number = undefined as unknown as number;
   state: LSymbol | undefined = undefined;
@@ -71,9 +76,14 @@ export class ChatBehavior extends Behavior {
 
   addChatLine(txtline: LValue, bo?: LValue) {
     // the machineType is 256 (Windows): no Mac character conversion.
-    const text = String(txtline ?? '');
+    // An opponent's line is as long as the opponent likes (a player's own is cut to 90 plus
+    // the name), and the history only grew: both are bounded, so a modified client can't
+    // fill this page's memory with chat (docs/port-issues.md #108).
+    const text = String(txtline ?? '').slice(0, CHAT_LINE_MAX);
     let history = member('chat history').text as string;
     history = history + text + RETURN;
+    const lines = history.split(RETURN);
+    if (lines.length > CHAT_HISTORY_LINES + 1) history = lines.slice(-(CHAT_HISTORY_LINES + 1)).join(RETURN);
     member('chat history').text = history;
     playsound('chatsnd', 255);
     const overlayText = member('chat overlay');

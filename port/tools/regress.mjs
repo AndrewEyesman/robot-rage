@@ -1092,6 +1092,18 @@ const CHECKS = [
         const own = Number(me.getaProp(sym('robotid')));
         window.__cards = [p.frameScript.Robotmessage(card(own + 1)), p.frameScript.Robotmessage(card(own))].map((s) => /This is your robot!/.test(s)); return 1; })()`],
       ['expect', 'a robot of another account with the same UserLibName gets the ordinary card, your own robot the own card', `window.__cards[0] === false && window.__cards[1] === true`],
+      // A value holding its own placeholder (a robot named "<username>") is put in once: the original searched again
+      // from the start after each replacement and looped forever, freezing the page (any case, as Lingo's offset).
+      ['eval', `(async () => { const m = await import('/src/movies/lobby060_/s004-lobby-moviescript.ts');
+        window.__rw = [m.ReplaceWord('Robot: <username>!', '<username>', 'a<USERNAME>b'), m.ReplaceWord('<X> and <x>', '<x>', 'y')]; return 1; })()`],
+      ['expect', 'the lobby\'s placeholder swap puts a name holding its own placeholder in once, and still replaces every placeholder in any case', `window.__rw[0] === 'Robot: a<USERNAME>b!' && window.__rw[1] === 'y and y'`],
+      // The arena's getvar (a debugging aid) answered the opponent with any global, the login session in gLobby included: unanswered now.
+      ['eval', `(async () => { const d = await import('/src/director/index.ts'); const L = window.__L; const m = await import('/src/movies/arena104/s008-multiuser-scripts.ts');
+        const sent = []; const real = d.G.muInstance; d.G.muInstance = { sendNetMessage: (x) => sent.push(x) };
+        try { for (const name of ['all', 'gLobby']) { const c = new L.LPropList(); c.setaProp(sym('name'), name); const msg = new L.LPropList();
+          for (const [k, v] of [['errorCode', 0], ['senderID', 'Opp'], ['subject', 'getvar'], ['content', c]]) msg.setaProp(sym(k), v); m.ArenaMessageHandler(0, msg); } }
+        catch (e) { window.__getvarError = String(e); } finally { d.G.muInstance = real; } window.__getvar = sent.length; return 1; })()`],
+      ['expect', "an opponent's getvar (all, gLobby) gets no answer", `window.__getvar === 0 && !window.__getvarError`],
       // docs/port-issues.md #97 (gameFixes.roomCount): LIST replies of 3 players in Sweden East and 2 in Elite (room 5) read
       // 5 on the country list; the original halved the 3 for a player behind a router (every port player) and left Elite out: 2.
       ['eval', `(async () => { const d = await import('/src/director/index.ts'); const { gameFixes } = await import('/src/movies/fixes.ts');

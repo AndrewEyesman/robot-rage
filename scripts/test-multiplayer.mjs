@@ -754,7 +754,7 @@ try {
   });
 
   await step("robot data: bad robot names and paint maps are refused; the garage's session-less map save works", async () => {
-    for (const robotname of ['Quote"Bot', "[Bracket]", "x".repeat(25), "Tab\tBot"]) {
+    for (const robotname of ['Quote"Bot', "[Bracket]", "x".repeat(25), "Tab\tBot", "<username>", "a<b"]) {
       assert.equal(prop(await mainAsp({ action: "createrobot", sessionid: b.sid, robotname }), "err"), "-1", robotname);
     }
     const map = (m, extra = {}) => mainAsp({ action: "setrobotmap", robotid: a.robotid, robotname: a.robotname, map: m, ...extra });

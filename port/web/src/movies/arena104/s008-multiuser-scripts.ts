@@ -8,7 +8,6 @@ import { G, alert, pass, put, sendSprite, the, newMultiuser, type MultiuserXtra 
 import { LList, LPropList, lingoString, objectp, propList, sym, voidp, type LValue } from '../../lingo';
 import { debug } from '../robotwars/s007-jump-movie';
 import { arenaFixes } from './enhancements';
-import { getPlayerVariable } from './s144-debug-stuff';
 import { eq, n, pget, sp } from './util';
 
 // global muInstance, idcounter, netId, gMaxBall, gOpponent, gTimeDiff, gopponentdata,
@@ -16,6 +15,15 @@ import { eq, n, pget, sp } from './util';
 // gMatchResult, gArenaStartTime, gFrame
 
 const s = (name: string) => sym(name);
+
+const CHAT_SUBJECTS = new Set(['chat1', 'chat2', 'revenge1', 'revenge2', 'draw1', 'draw2']);
+const CHAT_PER_SEC = 10;
+let chatWindow = { start: -Infinity, n: 0 };
+function chatWithinRate(): boolean {
+  const now = performance.now();
+  if (now - chatWindow.start >= 1000) chatWindow = { start: now, n: 0 };
+  return ++chatWindow.n <= CHAT_PER_SEC;
+}
 const mu = (): MultiuserXtra => G.muInstance;
 
 export function InitMultiUser() {
@@ -67,6 +75,9 @@ export function ArenaMessageHandler(me: LValue, Msg: LPropList) {
       return undefined;
     }
   }
+  // Lines for the chat (each one redraws the chat texture): no player types more than a few
+  // a second, so more from the opponent are dropped (docs/port-issues.md #108).
+  if (CHAT_SUBJECTS.has(lingoString(subject).toLowerCase()) && !chatWithinRate()) return undefined;
   if (eq(subject, 'p2p_ping')) {
     mu().sendNetMessage(propList(s('recipients'), G.gOpponent, s('subject'), 'p2p_pong', s('udp'), G.gUseUDP));
   }
@@ -80,7 +91,10 @@ export function ArenaMessageHandler(me: LValue, Msg: LPropList) {
     debug('User disconnected\r');
     return 0;
   } else if (eq(subject, 'getvar')) {
-    mu().sendNetMessage(propList(s('recipients'), G.gOpponent, s('subject'), 'var', s('content'), propList(s('var'), getPlayerVariable(pget(content, 'name'))), s('upd'), 0));
+    // The original answered with any global the opponent named ("all": every one), a
+    // debugging aid (s144) that handed the opponent the login session in gLobby, and let
+    // a modified client freeze this page by asking for everything over and over. No game
+    // client sends it: it goes unanswered.
   } else if (eq(subject, 'var')) {
     put('my frametempo :  ' + lingoString(pget(content, 'var')));
   } else if (eq(subject, 'GetGameStatus')) {

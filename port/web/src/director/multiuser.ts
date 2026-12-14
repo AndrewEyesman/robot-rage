@@ -111,12 +111,23 @@ function propOf(l: LPropList, name: string): LValue {
   return undefined;
 }
 
+/**
+ * The messages and bytes a second one connection may bring, a direct link from a peer or
+ * the relay socket: the relay server's own limits (an honest arena sends a handful a second).
+ */
+export const PEER_MESSAGES_PER_SEC = 1000;
+export const PEER_BYTES_PER_SEC = 1024 * 1024;
+/** The largest message a peer may send (an honest one is a few KB). */
+export const PEER_FRAME_MAX = 256 * 1024;
+
 export class MultiuserXtra {
   private ws: WebSocket | null = null;
   private mode: 'smus' | 'text' = 'smus';
   private registrations: Registration[] = [];
   /** Arrived, not yet dispatched (Director hands messages to scripts between frames). */
   private incoming: MultiuserMessage[] = [];
+  /** Messages from each connection in its current second (withinRate): "relay", "direct:<peer>". */
+  private rates = new Map<string, { start: number; n: number; bytes: number; warned?: boolean }>();
   /** Dispatched without passMessage, or with no handler: for getNetMessage(). */
   private waiting: MultiuserMessage[] = [];
   private pendingOut: (Uint8Array | string)[] = [];
@@ -463,6 +474,8 @@ export class MultiuserXtra {
       setting: p2pSetting(),
       control: (c) => this.control(c),
       deliver: (frame) => {
+        // Counted by the link it came on, not the sender it names (a peer names any sender).
+        if (frame.length > PEER_FRAME_MAX || !this.withinRate(`direct:${name.toLowerCase()}`, frame.length)) return;
         try {
           this.receive(decodeMessage(frame.subarray(6)));
         } catch (e) {
@@ -480,6 +493,7 @@ export class MultiuserXtra {
   }
 
   private closeLinks() {
+    this.rates.clear();
     for (const l of this.links.values()) l.close();
     this.links.clear();
     this.signalling = null;
@@ -505,7 +519,19 @@ export class MultiuserXtra {
         break;
       }
       const total = 6 + view.getUint32(2);
+      // A length no honest message has: the stream can't be trusted past it (waiting for
+      // it would grow and copy the buffer with every chunk).
+      if (total > PEER_FRAME_MAX) {
+        console.warn(`Multiuser: a ${total}-byte message from the relay, dropped with the rest of this chunk`);
+        pos = buf.length;
+        break;
+      }
       if (buf.length - pos < total) break;
+      // Every relayed message counts, whatever sender it names (the relay's own included).
+      if (!this.withinRate('relay', total)) {
+        pos += total;
+        continue;
+      }
       try {
         this.receive(decodeMessage(buf.subarray(pos + 6, pos + total)));
       } catch (e) {
@@ -536,6 +562,25 @@ export class MultiuserXtra {
         this.drain(Infinity);
       }, 0);
     }
+  }
+
+  /**
+   * Counts a `bytes`-byte message that came on connection `key` in its current second:
+   * false once past PEER_MESSAGES_PER_SEC or PEER_BYTES_PER_SEC, so the rest are dropped
+   * before they're decoded or handled. A modified client flooding its link would otherwise
+   * have every message decoded and handled (a direct link has no server limiting it;
+   * docs/port-issues.md #108).
+   */
+  private withinRate(key: string, bytes: number): boolean {
+    const now = performance.now();
+    let w = this.rates.get(key);
+    if (!w || now - w.start >= 1000) this.rates.set(key, (w = { start: now, n: 0, bytes: 0 }));
+    const over = ++w.n > PEER_MESSAGES_PER_SEC || (w.bytes += bytes) > PEER_BYTES_PER_SEC;
+    if (over && !w.warned) {
+      w.warned = true;
+      console.warn(`Multiuser: over ${PEER_MESSAGES_PER_SEC} messages or ${PEER_BYTES_PER_SEC} bytes in a second on ${key}; the rest of that second are dropped`);
+    }
+    return !over;
   }
 
   private drain(n: number) {

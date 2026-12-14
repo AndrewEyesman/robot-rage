@@ -205,6 +205,10 @@ export class VapenV31 {
         this.angle = this.angle! + turn * 10;
         if (Math.abs(this.speed) < 1) {
           let diff = 45 + this.newangle! - this.angle;
+          // The angle comes from the opponent's setmini: one of 1e30 (or Infinity) never left
+          // the loops below (x - 360 === x), freezing the page. A whole turn is taken off at once
+          // first (exact, and no change for any angle an arena sends), and a non-finite one is none.
+          diff = Number.isFinite(diff) ? diff % 360 : 0;
           while (diff > 180) {
             diff = diff - 360;
           }
