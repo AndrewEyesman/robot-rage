@@ -17,6 +17,10 @@
 //                                                              saved data (money, parts) from a
 //                                                              backup (db.json or db-*.json.gz);
 //                                                              online, that kicks its owner
+//   node scripts/moderate.mjs reset <robot> --fresh            the same, with a new robot's saved
+//                                                              data (50 credits, the starting
+//                                                              parts): for a robot made to boost,
+//                                                              which no backup holds clean
 //
 // <robot>: a robot's name or id (with --from, as it is in the backup).
 // <who>: a login (email), a robot's name or id (meaning its owner's account), or
@@ -44,6 +48,7 @@ import { fileURLToPath } from "node:url";
 import { Store } from "../server/store.mjs";
 import { parseLingo, LingoPropList } from "../server/lingo.mjs";
 import { abuseReports, accountRecord, resetRobot } from "../server/moderation.mjs";
+import { freshPropertyList } from "../server/presets.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
@@ -66,15 +71,17 @@ const banId = flag("--id");
 const withIp = toggle("--ip");
 const limit = Number(flag("--limit") ?? 20);
 const from = flag("--from");
+const fresh = toggle("--fresh");
 const [command, who] = args;
 
 const usage = () => {
-  console.error("usage: node scripts/moderate.mjs list | kick <who> [--ip] | ban <who> [--days N] [--reason text] [--ip] | unban <who> | unban --id <n> | record <who> | reports [--limit N] | reset <robot> [--from backup]  [--data file | --url server]");
+  console.error("usage: node scripts/moderate.mjs list | kick <who> [--ip] | ban <who> [--days N] [--reason text] [--ip] | unban <who> | unban --id <n> | record <who> | reports [--limit N] | reset <robot> [--from backup | --fresh]  [--data file | --url server]");
   process.exit(2);
 };
 if (!["list", "kick", "ban", "unban", "record", "reports", "reset"].includes(command) || !Number.isFinite(days) || days < 0 || !(limit >= 1)) usage();
 if ((command === "kick" || command === "ban" || command === "record" || command === "reset") && !who) usage();
-if (from !== undefined && command !== "reset") usage();
+if ((from !== undefined || fresh) && command !== "reset") usage();
+if (from !== undefined && fresh) usage();
 if (command === "unban" && !who && !banId) usage();
 
 /** A property list reply as a plain object (lists of property lists included). */
@@ -147,7 +154,7 @@ if (url) {
     withip: withIp ? "1" : "0",
     limit: String(limit),
     ...(banId ? { id: banId } : {}),
-    ...(backup ? { data: Buffer.from(backup.propertyList, "utf8").toString("base64") } : {}),
+    ...(backup || fresh ? { data: Buffer.from(backup ? backup.propertyList : freshPropertyList(), "utf8").toString("base64") } : {}),
   };
   const res = await fetch(`${url.replace(/\/$/, "")}/api/main.asp`, { method: "POST", body: new URLSearchParams(fields) });
   const text = await res.text();
@@ -215,7 +222,7 @@ switch (command) {
     const backup = from !== undefined ? backedUp() : undefined;
     const robot = backup ? store.robot(backup.robotid) : (store.robot(who) ?? store.robotByName(who));
     if (!robot) fail(`no robot ${backup ? `with id ${backup.robotid}` : who} in ${dataFile}`);
-    const before = resetRobot(store, robot, { propertyList: backup?.propertyList });
+    const before = resetRobot(store, robot, { propertyList: fresh ? freshPropertyList() : backup?.propertyList });
     if (!before) fail(`${from} holds no robot data for ${robot.robotname}`);
     const { stats, score, credits, money, parts } = before;
     console.log(`robotname: ${robot.robotname}`);

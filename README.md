@@ -143,9 +143,11 @@ closes on its own the relay knows that player left; the survivor's arena claims 
 as a walkover, and that claim counts if the leaver never reported (the match ends there).
 Closing your own connection or cutting the other side's still wins nothing, and rounds
 already confirmed stand. A surrender counts, since the surrendering player reports the
-opponent as the winner. Against trading wins between one person's accounts,
+opponent as the winner. Against trading wins between one person's accounts, a match
+between two accounts that used the same home network in the last 30 days (an IPv6 /64, or
+one IPv4 address; private addresses don't count) plays unranked, and
 `RANKED_PER_PAIR_PER_DAY` limits the ranked matches two accounts play each other a day
-(later ones play unranked); it's off (0) by default while there are few players.
+(later ones play unranked; off, 0, by default while there are few players).
 A ranked robot's match with a bot in its ranking band ([docs/bots.md](docs/bots.md)) pays credits only, counted
 the same way (the bot worker reports too), up to `BOT_CREDITS_PER_DAY` (50) an account a
 UTC day.

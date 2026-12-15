@@ -181,7 +181,7 @@ async function step(name, fn) {
 
 const dataDir = mkdtempSync(join(tmpdir(), "robotrage-test-"));
 const server = startServer(dataDir);
-let server2, server3, server4;
+let server2, server3, server4, server5;
 
 try {
   await server.ready;
@@ -1458,6 +1458,65 @@ try {
     assert.match(await mainAsp({ action: "getrobot", sessionid: sid, robotid: p.robotid }, HTTP4), /#money: 50,/);
     assert.ok(!(await mainAsp({ action: "gethiscore" }, HTTP4)).includes("Hostbot"), "off the highscore");
     assert.notEqual((await tool(["reset", "Nobody", "--from", backup, "--url", HTTP4])).code, 0, "a robot the backup doesn't have");
+    // --fresh: a new robot's saved data, for a robot made only to boost.
+    const fresh = await tool(["reset", "Thirdbot", "--fresh", "--url", HTTP4]);
+    assert.equal(fresh.code, 0, fresh.out);
+    assert.match(fresh.out, /now: money 50, parts b1 h2 ma1 r1/);
+    assert.notEqual((await tool(["reset", "Thirdbot", "--fresh", "--from", backup, "--url", HTTP4])).code, 0, "--fresh or --from, not both");
+  });
+
+  // ---------------------------------------------------------------- one household's accounts
+  // A fifth server behind a proxy (TRUST_PROXY=xff): each request names its client's address.
+  const PORT5 = PORT + 4000;
+  const HTTP5 = `http://127.0.0.1:${PORT5}`;
+  const dataDir5 = join(dataDir, "household");
+  mkdirSync(dataDir5);
+  server5 = startServer(dataDir5, PORT5, { TRUST_PROXY: "xff", REPORT_WINDOW_SEC: "0.5" });
+  await server5.ready;
+  const from5 = async (address, fields) => {
+    const res = await fetch(`${HTTP5}/api/main.asp`, { method: "POST", body: latin1Form(fields), headers: { "Content-Type": "application/x-www-form-urlencoded", "X-Forwarded-For": address } });
+    return Buffer.from(await res.arrayBuffer()).toString("latin1");
+  };
+  const player5 = async (email, robotname, address) => {
+    const sid = prop(await from5(address, { action: "createmember", membername: email, password: "pw" }), "sid");
+    const robotid = Number(prop(await from5(address, { action: "createrobot", sessionid: sid, robotname }), "robotid"));
+    await from5(address, { action: "getmyrobots", sessionid: sid });
+    return { sid, robotname, robotid, address };
+  };
+  const card5 = async (who) => {
+    const [, win, lose] = (await from5("198.51.100.1", { action: "getrobotall", robotid: who.robotid })).match(/#Win: (\d+), #lose: (\d+)/).map(Number);
+    return { win, lose };
+  };
+  const round5 = async (host, guest, winner) => {
+    await from5(host.address, { action: "setrwgames", sessionid: host.sid, gamegescription: `[#server: ${host.robotid}, #client: ${guest.robotid}, #servername: "${host.robotname}", #clientname: "${guest.robotname}", #serverip: "${host.robotname}"]` });
+    for (const [own, other] of [[host, guest], [guest, host]])
+      await from5(own.address, { action: "setrobotscore", sessionid: own.sid, robotid: own.robotid, user1id: own.robotid, user2id: other.robotid, winner: winner.robotid, checksum: 7 });
+  };
+
+  await step("one household's accounts (a home's IPv6 /64, or one IPv4 address) play each other unranked; other players, and private addresses, still play ranked", async () => {
+    const east = await player5("east@test", "Eastbot", "2001:db8:aa:1:1111:2222:3333:4444");
+    const alt = await player5("alt@test", "Altbot", "2001:db8:aa:1:9999:8888:7777:6666");
+    const stranger = await player5("far@test", "Farbot", "2001:db8:bb:2::5");
+    await round5(east, alt, east);
+    assert.deepEqual(await card5(east), { win: 0, lose: 0 }, "the same /64: no win counted");
+    assert.match(server5.output(), /unranked: the accounts share a home network, v6:2001:db8:aa:1/);
+    await round5(east, stranger, east);
+    assert.deepEqual(await card5(east), { win: 1, lose: 0 }, "another home's: ranked");
+    // An account that once logged in from the household's network stays tied to it.
+    const v4a = await player5("v4a@test", "Fourbot", "203.0.113.7");
+    const v4b = await player5("v4b@test", "Fivebot", "203.0.113.8");
+    await round5(v4a, v4b, v4a);
+    assert.deepEqual(await card5(v4a), { win: 1, lose: 0 }, "two IPv4 addresses: two homes");
+    await from5("2001:db8:aa:1::abcd", { action: "getmyrobots", sessionid: v4b.sid });
+    await round5(stranger, v4b, stranger);
+    assert.deepEqual(await card5(stranger), { win: 1, lose: 1 }, "v4b still plays others ranked");
+    await round5(east, v4b, east);
+    assert.deepEqual(await card5(east), { win: 1, lose: 0 }, "v4b used the household's network: unranked");
+    // Private addresses name no network (a LAN game, or a proxy without TRUST_PROXY).
+    const lan1 = await player5("lan1@test", "Lanbot", "192.168.1.20");
+    const lan2 = await player5("lan2@test", "Lanmate", "192.168.1.21");
+    await round5(lan1, lan2, lan1);
+    assert.deepEqual(await card5(lan1), { win: 1, lose: 0 });
   });
 
   console.log(`\n${results.length} checks passed`);
@@ -1469,5 +1528,6 @@ try {
   server2?.child.kill();
   server3?.child.kill();
   server4?.child.kill();
+  server5?.child.kill();
   rmSync(dataDir, { recursive: true, force: true });
 }

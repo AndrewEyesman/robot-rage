@@ -74,6 +74,9 @@ export function presetPropertyList(preset) {
   );
 }
 
+/** A new ranked robot's saved data, as the client fills it in (the original's 50 credits, no spares). */
+export const freshPropertyList = () => presetPropertyList({ money: EMPTY_ROBOT.money, inventory: [] });
+
 /** The rank character an IRC nick must carry for this robot: its preset's letter, or (ranked) any digit. */
 export function nickRankProblem(robot, rankChar) {
   const preset = robot?.preset && presetById(robot.preset);

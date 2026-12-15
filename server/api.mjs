@@ -46,6 +46,7 @@ import { redact, redactReply } from "./logs.mjs";
 import { abuseReports, accountRecord, resetRobot } from "./moderation.mjs";
 import { isUnranked, nickRankProblem, offeredPreset, presetById, presetPropertyList, worthOf } from "./presets.mjs";
 import { isBotLogin } from "./bots/identities.mjs";
+import { noteNetwork, sharedNetwork } from "./networks.mjs";
 import { isReservedBotName } from "./bots/names.mjs";
 
 const MAX_ROBOTS = 5;
@@ -95,6 +96,7 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
     rankedPerPairPerDay: limits.rankedPerPairPerDay,
     botCreditsPerDay: limits.botCreditsPerDay,
     isBot,
+    sharedNetwork: (host, guest, now) => sharedNetwork(store.memberById(host.memberId), store.memberById(guest.memberId), now),
     onRound(winner, own, opponent) {
       if (winner === own.robotid) recordWin(own, opponent);
       else if (winner === opponent.robotid) recordWin(opponent, own);
@@ -692,6 +694,8 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
       return toLingo({ err: -1 });
     }
     if (member) lastSeen.set(member.id, { address, at: Date.now() });
+    // The home networks an account plays from, kept (networks.mjs): against win trading.
+    if (member && noteNetwork(member, address)) store.save();
     const reply = handler(params, member, { address });
     if (reply === TOO_MANY) return reply;
     const text = typeof reply === "string" ? reply : toLingo(reply);

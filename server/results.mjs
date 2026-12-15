@@ -33,6 +33,11 @@
 // starts play unranked: the rounds are checked as usual but change no stats or
 // scores and pay nothing.
 //
+// One household's accounts (networks.mjs, `sharedNetwork`): a match between two accounts
+// whose sessions were used from the same home network in the last 30 days is unranked from
+// its start, like the win-trading limit's (no score, stats or prize), whatever robots they
+// play; so is a fair fight between their unranked robots of one preset.
+//
 // Unranked robots (presets.mjs): a match with one in it is unranked from its start, like
 // the win-trading limit's, whatever its rounds' reports say. Two unranked robots of the
 // same preset (a fair fight) still record their wins, losses and ties (`onRecord`), with
@@ -80,7 +85,7 @@ export const utcDay = (now) => new Date(now).toISOString().slice(0, 10);
  * robot by id. `isBot(robotid)`: whether a robot is a bot's. `reportWindowMs`, `walkoverMs`,
  * `rankedPerPairPerDay` (0: no limit), `botCreditsPerDay` (0: bot matches pay nothing): limits.mjs.
  */
-export function createResults(store, log, { onRound, onRecord = () => {}, robot = (id) => store.robot(id), isBot = () => false, reportWindowMs = REPORT_WINDOW_MS, walkoverMs = WALKOVER_MS, rankedPerPairPerDay = 0, botCreditsPerDay = 0 }) {
+export function createResults(store, log, { onRound, onRecord = () => {}, robot = (id) => store.robot(id), isBot = () => false, reportWindowMs = REPORT_WINDOW_MS, walkoverMs = WALKOVER_MS, rankedPerPairPerDay = 0, botCreditsPerDay = 0, sharedNetwork = () => undefined }) {
   const REPORT_WINDOW_MS = reportWindowMs;
   const WALKOVER_MS = walkoverMs;
   // A lone claim is void once it can be neither confirmed nor a walkover.
@@ -147,14 +152,15 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
     const members = [host.memberId, guest.memberId].sort().join(":");
     const today = Object.values(matches()).filter((x) => x.members === members && x.rounds > 0 && (!x.unranked || x.samePreset) && now - x.started < DAY_MS).length;
     const overLimit = rankedPerPairPerDay > 0 && today >= rankedPerPairPerDay;
-    const unrankedRobot = isUnranked(host) || isUnranked(guest);
-    const samePreset = isUnranked(host) && host.preset === guest.preset && !overLimit;
     const bot = isBot(host.robotid) || isBot(guest.robotid);
+    const household = !bot && sharedNetwork(host, guest, now);
+    const unrankedRobot = isUnranked(host) || isUnranked(guest);
+    const samePreset = isUnranked(host) && host.preset === guest.preset && !overLimit && !household;
     // A ranked robot against a bot in its own ranking band plays for credits only; an unranked robot never earns.
     const sameBand = rankIndex(host.score ?? 0) === rankIndex(guest.score ?? 0);
     const botPays = bot && !unrankedRobot && sameBand && botCreditsPerDay > 0;
     const friendly = (bot && !botPays) || (unrankedRobot && !samePreset);
-    const unranked = bot || unrankedRobot || overLimit;
+    const unranked = bot || unrankedRobot || overLimit || !!household;
     const m = {
       id,
       host: host.robotid,
@@ -165,6 +171,7 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
       authenticated,
       unranked,
       ...(samePreset ? { samePreset: true } : {}),
+      ...(household ? { sameNetwork: true } : {}),
       ...(friendly ? { friendly: true } : {}),
       ...(bot ? { bot: true } : {}),
       ...(botPays ? { botCredits: true } : {}),
@@ -175,7 +182,7 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
     };
     matches()[id] = m;
     store.save();
-    log("match started", id, host.robotname, "vs", guest.robotname, authenticated ? "" : "(no session)", botPays ? "(a bot: credits only)" : bot ? `(a bot: practice${!unrankedRobot && !sameBand ? ", another ranking band" : ""})` : unrankedRobot ? "(unranked robot)" : unranked ? `(unranked: ${today} ranked matches between these accounts today)` : "");
+    log("match started", id, host.robotname, "vs", guest.robotname, authenticated ? "" : "(no session)", botPays ? "(a bot: credits only)" : bot ? `(a bot: practice${!unrankedRobot && !sameBand ? ", another ranking band" : ""})` : household ? `(unranked: the accounts share a home network, ${household})` : unrankedRobot ? "(unranked robot)" : unranked ? `(unranked: ${today} ranked matches between these accounts today)` : "");
     return m;
   }
 
