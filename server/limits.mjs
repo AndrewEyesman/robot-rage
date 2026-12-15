@@ -79,7 +79,7 @@ export function loadLimits(env = process.env) {
     // How close together a walkover claim and the other side's leaving must be; a claim
     // that's neither confirmed nor a walkover by then is void (results.mjs).
     walkoverMs: int(env, "WALKOVER_SEC", 60) * 1000,
-    rankedPerPairPerDay: int(env, "RANKED_PER_PAIR_PER_DAY", 0),
+    rankedPerPairPerHour: int(env, "RANKED_PER_PAIR_PER_HOUR", 0),
     // Credits a ranked robot's account may win from bot matches per UTC day (results.mjs);
     // 0 makes bot matches practice, paying nothing.
     botCreditsPerDay: int(env, "BOT_CREDITS_PER_DAY", 50),

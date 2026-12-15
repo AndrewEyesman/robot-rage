@@ -22,8 +22,8 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-}
       # The site's public address (https://example.org), for search engines and link previews.
       SITE_ORIGIN: ${SITE_ORIGIN:-}
-      # Against win trading: ranked matches two accounts may play each other a day (0: no limit).
-      RANKED_PER_PAIR_PER_DAY: ${RANKED_PER_PAIR_PER_DAY:-0}
+      # Against win trading: ranked matches two accounts may play each other an hour (0: no limit).
+      RANKED_PER_PAIR_PER_HOUR: ${RANKED_PER_PAIR_PER_HOUR:-0}
       # Enables the admin tools against the running server, from inside the container:
       #   docker compose exec robotrage node scripts/moderate.mjs kick <who> --url http://127.0.0.1:8080
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}

@@ -1197,14 +1197,14 @@ try {
 
   // ---------------------------------------------------------------- walkovers
   // A fourth server with a short report window (and walkover window, so lone claims are
-  // void after 1 s), two ranked matches a day per pair of accounts, and keepalive sockets
+  // void after 1 s), two ranked matches an hour per pair of accounts, and keepalive sockets
   // closed after 0.6 s of silence.
   const PORT4 = PORT + 3000;
   const HTTP4 = `http://127.0.0.1:${PORT4}`;
   const WS4 = `ws://127.0.0.1:${PORT4}`;
   const dataDir4 = join(dataDir, "walkovers");
   mkdirSync(dataDir4);
-  server4 = startServer(dataDir4, PORT4, { REPORT_WINDOW_SEC: "0.5", WALKOVER_SEC: "1", RANKED_PER_PAIR_PER_DAY: "2", RELAY_SILENT_SEC: "0.6" });
+  server4 = startServer(dataDir4, PORT4, { REPORT_WINDOW_SEC: "0.5", WALKOVER_SEC: "1", RANKED_PER_PAIR_PER_HOUR: "2", RELAY_SILENT_SEC: "0.6" });
   await server4.ready;
   const player4 = async (email, robotname, addr) => {
     const sid = prop(await mainAsp({ action: "createmember", membername: email, password: "pw" }, HTTP4), "sid");
@@ -1301,7 +1301,7 @@ try {
     assert.deepEqual(await card4(p), { win: 2, lose: 0 }, "the claimant left first");
   });
 
-  await step("win trading: two accounts play two ranked matches a day, later ones unranked; other pairs aren't affected", async () => {
+  await step("win trading: two accounts play two ranked matches an hour, later ones unranked; other pairs aren't affected", async () => {
     // One ranked match with a confirmed round so far (the walkover); a second counts.
     await start4(p, q);
     await report4(q, p, q.robotid);
@@ -1312,7 +1312,7 @@ try {
     await report4(q, p, q.robotid);
     await report4(p, q, q.robotid);
     assert.deepEqual(await card4(q), { win: 1, lose: 2 });
-    assert.match(server4.output(), /unranked: 2 ranked matches between these accounts today/);
+    assert.match(server4.output(), /unranked: 2 ranked matches between these accounts in the last hour/);
     // Another pair still plays ranked.
     await start4(r, q);
     await report4(r, q, r.robotid);

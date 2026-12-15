@@ -28,8 +28,8 @@
 // round it's losing this way, and so can lag (an arena with a high ping doesn't report),
 // so a moderator reads the counts beside the match records (scripts/moderate.mjs).
 //
-// Win trading (off by default, RANKED_PER_PAIR_PER_DAY): the same two accounts play
-// at most rankedPerPairPerDay ranked matches (with a confirmed round) a day; later
+// Win trading (off by default, RANKED_PER_PAIR_PER_HOUR): the same two accounts play
+// at most rankedPerPairPerHour ranked matches (with a confirmed round) an hour; later
 // starts play unranked: the rounds are checked as usual but change no stats or
 // scores and pay nothing.
 //
@@ -41,7 +41,7 @@
 // Unranked robots (presets.mjs): a match with one in it is unranked from its start, like
 // the win-trading limit's, whatever its rounds' reports say. Two unranked robots of the
 // same preset (a fair fight) still record their wins, losses and ties (`onRecord`), with
-// no score or prize, under the same per-pair daily limit as ranked matches. Any other
+// no score or prize, under the same per-pair hourly limit as ranked matches. Any other
 // match with an unranked robot is a friendly (`friendly`): the port's clients don't
 // report it, and a report for it (an old client's, or anyone's) is ignored, so it can
 // neither count nor put a void on the silent side.
@@ -72,7 +72,7 @@ export const MATCH_TTL_MS = 2 * 60 * 60_000; // a match with no activity for thi
 const MATCH_KEEP_MS = 7 * 24 * 60 * 60_000; // settled or not, a match record is dropped after this
 const WINS_TO_END = 3; // first to three rounds (arena main framescript #done)
 const MAX_ROUNDS = 15; // ties included; a cap on what one match can record
-const DAY_MS = 24 * 60 * 60_000;
+const HOUR_MS = 60 * 60_000;
 const MAX_VOIDS = 30; // the voids a match record keeps
 export const PRIZE_PER_ROUND = 10;
 
@@ -83,9 +83,9 @@ export const utcDay = (now) => new Date(now).toISOString().slice(0, 10);
  * `onRound(winner, own, opponent)`: a ranked round counted (robots); `onRecord`: the
  * same for a round between two robots of one preset (wins and losses only). `robot(id)`: a
  * robot by id. `isBot(robotid)`: whether a robot is a bot's. `reportWindowMs`, `walkoverMs`,
- * `rankedPerPairPerDay` (0: no limit), `botCreditsPerDay` (0: bot matches pay nothing): limits.mjs.
+ * `rankedPerPairPerHour` (0: no limit), `botCreditsPerDay` (0: bot matches pay nothing): limits.mjs.
  */
-export function createResults(store, log, { onRound, onRecord = () => {}, robot = (id) => store.robot(id), isBot = () => false, reportWindowMs = REPORT_WINDOW_MS, walkoverMs = WALKOVER_MS, rankedPerPairPerDay = 0, botCreditsPerDay = 0, sharedNetwork = () => undefined }) {
+export function createResults(store, log, { onRound, onRecord = () => {}, robot = (id) => store.robot(id), isBot = () => false, reportWindowMs = REPORT_WINDOW_MS, walkoverMs = WALKOVER_MS, rankedPerPairPerHour = 0, botCreditsPerDay = 0, sharedNetwork = () => undefined }) {
   const REPORT_WINDOW_MS = reportWindowMs;
   const WALKOVER_MS = walkoverMs;
   // A lone claim is void once it can be neither confirmed nor a walkover.
@@ -148,10 +148,10 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
     if (open && !authenticated) return open;
     if (open) open.closed = true;
     const id = String(store.nextId());
-    // Ranked matches with a confirmed round between these two accounts in the last day.
+    // Ranked matches with a confirmed round between these two accounts in the last hour.
     const members = [host.memberId, guest.memberId].sort().join(":");
-    const today = Object.values(matches()).filter((x) => x.members === members && x.rounds > 0 && (!x.unranked || x.samePreset) && now - x.started < DAY_MS).length;
-    const overLimit = rankedPerPairPerDay > 0 && today >= rankedPerPairPerDay;
+    const recent = Object.values(matches()).filter((x) => x.members === members && x.rounds > 0 && (!x.unranked || x.samePreset) && now - x.started < HOUR_MS).length;
+    const overLimit = rankedPerPairPerHour > 0 && recent >= rankedPerPairPerHour;
     const bot = isBot(host.robotid) || isBot(guest.robotid);
     const household = !bot && sharedNetwork(host, guest, now);
     const unrankedRobot = isUnranked(host) || isUnranked(guest);
@@ -182,7 +182,7 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
     };
     matches()[id] = m;
     store.save();
-    log("match started", id, host.robotname, "vs", guest.robotname, authenticated ? "" : "(no session)", botPays ? "(a bot: credits only)" : bot ? `(a bot: practice${!unrankedRobot && !sameBand ? ", another ranking band" : ""})` : household ? `(unranked: the accounts share a home network, ${household})` : unrankedRobot ? "(unranked robot)" : unranked ? `(unranked: ${today} ranked matches between these accounts today)` : "");
+    log("match started", id, host.robotname, "vs", guest.robotname, authenticated ? "" : "(no session)", botPays ? "(a bot: credits only)" : bot ? `(a bot: practice${!unrankedRobot && !sameBand ? ", another ranking band" : ""})` : household ? `(unranked: the accounts share a home network, ${household})` : unrankedRobot ? "(unranked robot)" : unranked ? `(unranked: ${recent} ranked matches between these accounts in the last hour)` : "");
     return m;
   }
 

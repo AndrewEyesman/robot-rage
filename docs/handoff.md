@@ -63,8 +63,8 @@ From `docs/port-issues.md`, the parts that matter most:
 
 - **Server (#56):** weapon placement and space aren't checked on save; the Super Pack
   SMS check (only with `?quirks=superpack`) reloads the robot without taking its money.
-  Rage-quitting now loses the round. Win trading has a per-pair daily limit, off by
-  default (`RANKED_PER_PAIR_PER_DAY`) while there are few players.
+  Rage-quitting now loses the round. Win trading has a per-pair hourly limit, off by
+  default (`RANKED_PER_PAIR_PER_HOUR`) while there are few players.
 - **Fidelity gaps:** ink approximations (#16, #17), anti-aliased text greys (#9), text
   features not yet checked against Adobe (#10), the Super Pack 1 box text (#43), extra
   garage 3D models (#41), paintshop lines a pixel off (#42), rebuilt 3D normals (#14).

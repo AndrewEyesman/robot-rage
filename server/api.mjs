@@ -93,7 +93,7 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
   const results = createResults(store, log, {
     reportWindowMs: limits.reportWindowMs,
     walkoverMs: limits.walkoverMs,
-    rankedPerPairPerDay: limits.rankedPerPairPerDay,
+    rankedPerPairPerHour: limits.rankedPerPairPerHour,
     botCreditsPerDay: limits.botCreditsPerDay,
     isBot,
     sharedNetwork: (host, guest, now) => sharedNetwork(store.memberById(host.memberId), store.memberById(guest.memberId), now),

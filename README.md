@@ -146,7 +146,7 @@ already confirmed stand. A surrender counts, since the surrendering player repor
 opponent as the winner. Against trading wins between one person's accounts, a match
 between two accounts that used the same home network in the last 30 days (an IPv6 /64, or
 one IPv4 address; private addresses don't count) plays unranked, and
-`RANKED_PER_PAIR_PER_DAY` limits the ranked matches two accounts play each other a day
+`RANKED_PER_PAIR_PER_HOUR` limits the ranked matches two accounts play each other an hour
 (later ones play unranked; off, 0, by default while there are few players).
 A ranked robot's match with a bot in its ranking band ([docs/bots.md](docs/bots.md)) pays credits only, counted
 the same way (the bot worker reports too), up to `BOT_CREDITS_PER_DAY` (50) an account a
