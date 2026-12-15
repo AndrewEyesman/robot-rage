@@ -27,8 +27,8 @@
 //   BOT_SESSION_MS ...   for tests: a bot session's lifetime (default 6 hours)
 //   SITE_ORIGIN=https://example.org ...   the site's public address, for the pages' canonical
 //     links and link previews, robots.txt and the sitemap; page requests that come through a
-//     proxy at another address (http://, www.) are redirected there. Unset: each request's own
-//     address, no redirects
+//     proxy at another address (http://, www.) are redirected there. Unset: search engines are
+//     asked to stay away (robots.txt, X-Robots-Tag: noindex), no sitemap, no redirects
 
 import { createServer } from "node:http";
 import { existsSync } from "node:fs";
@@ -196,8 +196,10 @@ function siteRedirect(req, pathname, search) {
   return originOf(req) === SITE_ORIGIN ? null : SITE_ORIGIN + pathname + search;
 }
 
-function robotsTxt(origin) {
-  return `User-agent: *\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`;
+// Search engines index only a server that names its public address (SITE_ORIGIN): a copy
+// run for friends or on a LAN stays out of search results.
+function robotsTxt() {
+  return SITE_ORIGIN ? `User-agent: *\nDisallow: /api/\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n` : "User-agent: *\nDisallow: /\n";
 }
 
 async function sitemapXml(origin) {
@@ -246,8 +248,9 @@ async function serveApp(req, res, pathname) {
   }
   if (pathname.startsWith("/app/")) return route(APP_DIR, pathname, "public, max-age=31536000, immutable");
   const origin = siteOrigin(req);
-  if (pathname === "/robots.txt") return send(res, 200, robotsTxt(origin));
-  if (pathname === "/sitemap.xml") return send(res, 200, await sitemapXml(origin), "application/xml; charset=utf-8");
+  if (pathname === "/robots.txt") return send(res, 200, robotsTxt());
+  if (pathname === "/sitemap.xml") return SITE_ORIGIN ? send(res, 200, await sitemapXml(SITE_ORIGIN), "application/xml; charset=utf-8") : send(res, 404, "not found");
+  if (!SITE_ORIGIN) res.setHeader("X-Robots-Tag", "noindex");
   const page = pathname === "/" ? "/game.html" : pathname;
   const path = resolveIn(APP_DIR, page);
   if (!path) return send(res, 403, "forbidden");

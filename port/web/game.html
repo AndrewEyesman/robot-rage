@@ -58,6 +58,8 @@
       /* Under the stage it shares the bottom line with #links (about 100px): wrap short of them. */
       @media (max-aspect-ratio: 1/1) { #credit { display: block; max-width: calc(100vw - 130px); } }
       html.in-arena #credit { display: none; }
+      /* Not on phones and tablets: their Settings panel holds the links (src/settings-panel.ts). */
+      html.touch #about-link { display: none; }
       /* What the game is, in words, for search engines and screen readers: never on screen, and
          its links out of the Tab order (the game's text fields use Tab). */
       #intro { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
@@ -82,7 +84,7 @@
     </div>
     <div id="stage"></div>
     <div id="credit">Unofficial fan server</div>
-    <div id="links"><a id="privacy" href="/privacy.html" target="_blank" rel="noopener">Privacy</a></div>
+    <div id="links"><a id="privacy" href="/privacy.html" target="_blank" rel="noopener">Privacy</a><a id="about-link" href="/about.html" target="_blank" rel="noopener">About</a></div>
     <script type="module" src="/src/game.ts"></script>
   </body>
 </html>

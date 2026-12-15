@@ -98,7 +98,7 @@ APP_DIR=port/web/dist PORT=8080 npm start
 | `DATA_DIR` | where `db.json` lives (default `data`; `/data` in the image) |
 | `PORT`, `ICE_SERVERS`, `ADMIN_TOKEN` | as above |
 | `TRUST_PROXY=cloudflare` | take the client's address from `CF-Connecting-IP`: only behind the tunnel |
-| `SITE_ORIGIN` | the site's public address (`https://example.org`): the pages' canonical links and link previews, `robots.txt` and `sitemap.xml` name it, and pages asked for through the proxy at another address (`http://`, `www.`) redirect to it |
+| `SITE_ORIGIN` | the site's public address (`https://example.org`): the pages' canonical links and link previews, `robots.txt` and `sitemap.xml` name it, and pages asked for through the proxy at another address (`http://`, `www.`) redirect to it. Unset, search engines are asked not to index the server (`robots.txt` disallows everything, pages carry `X-Robots-Tag: noindex`) |
 | `BOT_CONFIG_FILE` | optional: the bots an external bot worker plays ([docs/bots.md](docs/bots.md)) |
 
 The bundle (`/app/`, hashed) is cached for a year, the assets for a day (each movie's

@@ -204,18 +204,48 @@ const sitemapXml = sitemap.ok ? await sitemap.text() : '';
 check(/xml/.test(sitemap.headers.get('content-type')) && sitemapXml.includes(`<loc>${SITE}/</loc>`) && sitemapXml.includes(`<loc>${SITE}/about.html</loc>`), 'sitemap.xml lists / and /about.html');
 // Through a proxy at another address (http://, www.) the pages move to SITE_ORIGIN; the game's
 // own requests and local ones stay.
-const viaProxy = (path, proto, host) => new Promise((done, fail) => {
-  http.get(`${BASE}${path}`, { headers: { host, 'x-forwarded-proto': proto, 'cf-connecting-ip': '203.0.113.9' } }, (r) => {
+const viaProxyAt = (base, path, proto, host) => new Promise((done, fail) => {
+  http.get(`${base}${path}`, { headers: { host, 'x-forwarded-proto': proto, 'cf-connecting-ip': '203.0.113.9' } }, (r) => {
     r.resume();
     done({ status: r.statusCode, location: r.headers.location });
   }).on('error', fail);
 });
+const viaProxy = (path, proto, host) => viaProxyAt(BASE, path, proto, host);
 const toHttps = await viaProxy('/?a=1', 'http', 'rr.example');
 const fromWww = await viaProxy('/about.html', 'https', 'www.rr.example');
 const canonical = await viaProxy('/', 'https', 'rr.example');
 const mainIni = await viaProxy('/game/main.ini', 'http', 'www.rr.example');
 check(toHttps.status === 301 && toHttps.location === `${SITE}/?a=1` && fromWww.status === 301 && fromWww.location === `${SITE}/about.html` && canonical.status === 200 && mainIni.status === 200,
   `pages through a proxy at http:// or www. redirect to SITE_ORIGIN, the game's files don't (${toHttps.status} ${fromWww.status} ${canonical.status} ${mainIni.status})`);
+// Without SITE_ORIGIN (a copy run for friends or on a LAN) search engines are kept out.
+{
+  const port2 = await new Promise((done) => {
+    const srv = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(() => done(port));
+    });
+  });
+  const base2 = `http://127.0.0.1:${port2}`;
+  const { SITE_ORIGIN: _, ...env2 } = env;
+  const dir2 = mkdtempSync(join(tmpdir(), 'rr-prod-'));
+  mkdirSync(join(dir2, 'data'));
+  const second = spawn('node', ['server/index.mjs'], { cwd: ROOT, env: { ...env2, PORT: String(port2), DATA_DIR: join(dir2, 'data') }, stdio: 'ignore' });
+  try {
+    for (const until = Date.now() + 15000; Date.now() < until; await sleep(200)) {
+      if (await fetch(`${base2}/game/main.ini`).then((r) => r.ok, () => false)) break;
+    }
+    const front2 = await fetch(`${base2}/`);
+    const robots2 = await (await fetch(`${base2}/robots.txt`)).text();
+    const sitemap2 = await fetch(`${base2}/sitemap.xml`);
+    const local = await viaProxyAt(base2, '/', 'http', 'www.rr.example');
+    check(front2.headers.get('x-robots-tag') === 'noindex' && /Disallow: \/\n/.test(robots2) && !/Sitemap/.test(robots2) && sitemap2.status === 404 && local.status === 200 && (await front2.text()).includes(`<link rel="canonical" href="${base2}/"`),
+      'without SITE_ORIGIN: noindex, robots.txt disallows everything, no sitemap, no redirects, the canonical address is the request\'s');
+  } finally {
+    second.kill('SIGTERM');
+    rmSync(dir2, { recursive: true, force: true });
+  }
+}
+check(/<a id="about-link" href="\/about.html"/.test(frontHtml), 'the corner links have About');
 for (const p of ['/game/arena104.dcr', '/game/robotwars.cct', '/index.html', '/assets/../package.json', '/app/../../../package.json'])
   check((await fetch(BASE + p)).status >= 400, `not served: ${p}`);
 
