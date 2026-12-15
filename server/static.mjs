@@ -3,6 +3,7 @@
 // conditional request gets a 304); text-like files go out as brotli or gzip,
 // compressed once per file and kept in memory until the file changes.
 
+import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, sep } from "node:path";
@@ -22,6 +23,9 @@ const MIME = {
   ".cct": "application/x-director",
   ".txt": "text/plain; charset=utf-8",
   ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".xml": "application/xml; charset=utf-8",
   ".svg": "image/svg+xml",
   ".ico": "image/x-icon",
   ".mp3": "audio/mpeg",
@@ -32,7 +36,7 @@ const MIME = {
 
 // Worth compressing: text, and the fonts and W3D meshes (.bin), which shrink to half
 // or less. PNG, MP3 and WAV (short 8-bit samples) don't.
-const COMPRESSIBLE = new Set([".html", ".js", ".mjs", ".css", ".json", ".webmanifest", ".map", ".txt", ".svg", ".wasm", ".ttf", ".bin"]);
+const COMPRESSIBLE = new Set([".html", ".js", ".mjs", ".css", ".json", ".webmanifest", ".map", ".txt", ".xml", ".svg", ".wasm", ".ttf", ".bin"]);
 const MIN_COMPRESS = 1024;
 // The compressed copies kept in memory, at most (the game's assets need about 4 MB).
 const CACHE_LIMIT = 128 * 1024 * 1024;
@@ -103,9 +107,10 @@ export function resolveIn(root, pathname) {
 
 /**
  * Send a file (for a directory, its index.html when `index` is set) with the given
- * Cache-Control; a 404 when there's none. GET and HEAD only.
+ * Cache-Control; a 404 when there's none. GET and HEAD only. With `transform` (text ->
+ * text) the file is sent changed, compressed per request (only for small pages).
  */
-export async function sendFile(req, res, path, { cacheControl = "no-cache", index = false } = {}) {
+export async function sendFile(req, res, path, { cacheControl = "no-cache", index = false, transform } = {}) {
   if (req.method !== "GET" && req.method !== "HEAD") {
     res.writeHead(405, { Allow: "GET, HEAD", "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
     return res.end("method not allowed");
@@ -121,6 +126,7 @@ export async function sendFile(req, res, path, { cacheControl = "no-cache", inde
     return res.end("not found");
   }
   const ext = extname(file).toLowerCase();
+  if (transform) return sendTransformed(req, res, file, st, ext, cacheControl, transform);
   const tag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
   const canCompress = COMPRESSIBLE.has(ext) && st.size >= MIN_COMPRESS;
   const headers = {
@@ -146,4 +152,32 @@ export async function sendFile(req, res, path, { cacheControl = "no-cache", inde
   createReadStream(file)
     .on("error", () => res.destroy())
     .pipe(res);
+}
+
+async function sendTransformed(req, res, file, st, ext, cacheControl, transform) {
+  let raw;
+  try {
+    raw = Buffer.from(transform(await readFile(file, "utf8")), "utf8");
+  } catch {
+    res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+    return res.end("not found");
+  }
+  const tag = `W/"${createHash("sha1").update(raw).digest("base64url").slice(0, 16)}"`;
+  const headers = {
+    "Content-Type": MIME[ext] || "application/octet-stream",
+    "Cache-Control": cacheControl,
+    ETag: tag,
+    "Last-Modified": st.mtime.toUTCString(),
+    "X-Content-Type-Options": "nosniff",
+    Vary: "Accept-Encoding",
+  };
+  if (notModified(req, tag, st.mtime)) {
+    res.writeHead(304, headers);
+    return res.end();
+  }
+  const encoding = raw.length >= MIN_COMPRESS ? acceptedEncoding(req) : null;
+  const packed = encoding && (await ENCODERS[encoding](raw).catch(() => null));
+  const body = packed && packed.length < raw.length ? packed : raw;
+  res.writeHead(200, { ...headers, ...(body !== raw && { "Content-Encoding": encoding }), "Content-Length": body.length });
+  res.end(req.method === "HEAD" ? undefined : body);
 }

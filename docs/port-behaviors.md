@@ -107,6 +107,7 @@ Add a line whenever something is verified to work, and an automated check to
 | On a phone or tablet (emulated touch), taps alone go from login through the garage, Training, the lobby and a challenge to a match; the touch controls drive in the match and are up only while it's played (from the countdown), never in the menus, lobby or garage; either way up plays (held upright, the 4:3 stage fills the width and the controls sit under it; no prompt to turn the phone), a full screen button sits in the top left corner while the page could go full screen and isn't (only the button goes full screen, never a tap on the game) (the `training-touch` check covers it), an upright tablet plays the 4:3 stage with the controls under it | by hand |
 | On a touch screen a button's click is heard to its end even when its release stops every sound channel (the TRAINING door opening the doors), as it is with a mouse button held for a moment | `garage-touch-click` |
 | The production build serves the web app manifest (fullscreen, either orientation) and its icon | `prod-build` |
+| For search engines: the front page has a description, a canonical address, link-preview tags and a short screen-reader-only description of the game (never on screen, its links out of the Tab order); `/about.html` describes the game; `robots.txt` and `sitemap.xml` are generated; with `SITE_ORIGIN` the pages name it as their address, and pages asked for through a proxy at `http://` or `www.` redirect there while the game's own requests don't | `prod-build` |
 
 ## Lobby (lobby060_)
 

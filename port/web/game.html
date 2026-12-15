@@ -11,7 +11,37 @@
     <meta name="apple-mobile-web-app-title" content="Robot Rage" />
     <link rel="apple-touch-icon" href="/assets/app-icon-180.png" />
     <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon-64.png" />
-    <title>Robot Rage 2: Rearmed</title>
+    <title>Robot Rage 2: Rearmed – Free Online Multiplayer Robot Battle Game</title>
+    <!-- For search engines and link previews. The server (server/index.mjs) puts the site's
+         address in place of the SITE_ORIGIN placeholders. -->
+    <meta name="description" content="Build and paint your own battle robot, then fight other players online in ranked arena matches. The classic Shockwave game, free in your browser again." />
+    <link rel="canonical" href="%SITE_ORIGIN%/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Robot Rage 2: Rearmed" />
+    <meta property="og:title" content="Robot Rage 2: Rearmed – build a robot, fight players online" />
+    <meta property="og:description" content="Build and paint your own battle robot, then fight other players online in ranked arena matches. Free, in your browser, on desktop or phone." />
+    <meta property="og:url" content="%SITE_ORIGIN%/" />
+    <meta property="og:image" content="%SITE_ORIGIN%/assets/site/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "VideoGame",
+        "name": "Robot Rage 2: Rearmed",
+        "url": "%SITE_ORIGIN%/",
+        "image": "%SITE_ORIGIN%/assets/site/og.jpg",
+        "description": "A robot combat game: build a fighting robot in the garage, then battle other players online in ranked arena matches. Free in the browser, no download or plugin.",
+        "genre": ["Action", "Vehicular combat"],
+        "gamePlatform": "Web browser",
+        "applicationCategory": "Game",
+        "operatingSystem": "Any",
+        "playMode": ["MultiPlayer", "SinglePlayer"],
+        "isAccessibleForFree": true,
+        "author": { "@type": "Organization", "name": "Raketspel" }
+      }
+    </script>
     <style>
       html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
       #stage { position: absolute; inset: 0; touch-action: none; user-select: none; }
@@ -28,9 +58,28 @@
       /* Under the stage it shares the bottom line with #links (about 100px): wrap short of them. */
       @media (max-aspect-ratio: 1/1) { #credit { display: block; max-width: calc(100vw - 130px); } }
       html.in-arena #credit { display: none; }
+      /* What the game is, in words, for search engines and screen readers: never on screen, and
+         its links out of the Tab order (the game's text fields use Tab). */
+      #intro { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
     </style>
   </head>
   <body>
+    <div id="intro">
+      <h1>Robot Rage 2: Rearmed</h1>
+      <p>
+        A free online multiplayer robot fighting game. Build your own battle robot in the garage
+        (chassis, wheels, engine, battery, armour and weapons like the Power Axe, Flame Thrower,
+        Saw, Laser Cannon and Guided Missiles), paint it, then drive it into the arena: practise
+        in Training, or meet other players in the lobby, chat and challenge them to ranked
+        matches for credits and a place on the highscore.
+      </p>
+      <p>
+        The classic Shockwave game by Raketspel, published by Miniclip, rebuilt to run in any
+        modern browser on desktop, phone or tablet, with no download or plugin. An unofficial fan
+        server, not affiliated with Raketspel or Miniclip.
+      </p>
+      <p><a href="/about.html" tabindex="-1">About the game</a> <a href="/privacy.html" tabindex="-1">Privacy</a></p>
+    </div>
     <div id="stage"></div>
     <div id="credit">Unofficial fan server</div>
     <div id="links"><a id="privacy" href="/privacy.html" target="_blank" rel="noopener">Privacy</a></div>

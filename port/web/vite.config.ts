@@ -27,13 +27,18 @@ export default defineConfig({
     },
   },
   // The production build is the game (game.html, from the loader), served by the game
-  // server (server/index.mjs, APP_DIR) as its front page, and the privacy page; the other
-  // pages are dev tools that need the dev server. Its hashed files go to /app: /assets
-  // is the game's.
+  // server (server/index.mjs, APP_DIR) as its front page, and the privacy and about pages;
+  // the other pages are dev tools that need the dev server. Its hashed files go to /app:
+  // /assets is the game's.
   build: {
     assetsDir: 'app',
     chunkSizeWarningLimit: 1500,
-    rollupOptions: { input: { game: 'game.html', ...(existsSync(join(here, 'privacy.html')) && { privacy: 'privacy.html' }) } },
+    rollupOptions: {
+      input: {
+        game: 'game.html',
+        ...Object.fromEntries(['privacy', 'about'].filter((p) => existsSync(join(here, `${p}.html`))).map((p) => [p, `${p}.html`])),
+      },
+    },
   },
   plugins: [
     {

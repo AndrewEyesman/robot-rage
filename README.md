@@ -72,6 +72,7 @@ game files and the assets extracted from them, made locally and never put in the
 ```sh
 scripts/fetch-game.sh        # game files -> public/game/
 port/extract.sh              # their assets and fonts -> port/assets/ (needs Docker)
+node port/tools/site-shots.mjs   # optional: link-preview and about-page screenshots -> port/assets/site/
 ```
 
 **Docker** (`Dockerfile`, `docker-compose.yml`): the image holds the server and the
@@ -97,6 +98,7 @@ APP_DIR=port/web/dist PORT=8080 npm start
 | `DATA_DIR` | where `db.json` lives (default `data`; `/data` in the image) |
 | `PORT`, `ICE_SERVERS`, `ADMIN_TOKEN` | as above |
 | `TRUST_PROXY=cloudflare` | take the client's address from `CF-Connecting-IP`: only behind the tunnel |
+| `SITE_ORIGIN` | the site's public address (`https://example.org`): the pages' canonical links and link previews, `robots.txt` and `sitemap.xml` name it, and pages asked for through the proxy at another address (`http://`, `www.`) redirect to it |
 | `BOT_CONFIG_FILE` | optional: the bots an external bot worker plays ([docs/bots.md](docs/bots.md)) |
 
 The bundle (`/app/`, hashed) is cached for a year, the assets for a day (each movie's

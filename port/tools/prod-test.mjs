@@ -4,13 +4,15 @@
 // plays the built game in headless Chrome from the front page: loader, login screen,
 // tester@home.lan's robot list, the garage, Training. Then checks the serving: no
 // 404s for /app, /assets or /game, the original movies not served, compressed and
-// cacheable replies (ETag, 304 on a second request), and prints the sizes.
+// cacheable replies (ETag, 304 on a second request), the pages for search engines
+// (canonical address, robots.txt, sitemap.xml, redirects to SITE_ORIGIN), and prints the sizes.
 //
 //   node port/tools/prod-test.mjs              build, then test
 //   node port/tools/prod-test.mjs --no-build   test the current port/web/dist
 import { chromium } from 'playwright-core';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -51,6 +53,7 @@ const env = {
   ASSETS_DIR: join(ROOT, 'port/assets'),
   GAME_DIR: join(ROOT, 'public/game'),
   ICE_SERVERS: '',
+  SITE_ORIGIN: 'https://rr.example',
 };
 const server = spawn('node', ['server/index.mjs'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
 let serverLog = '';
@@ -187,6 +190,32 @@ check(front.ok && /<div id="stage">/.test(await front.text()) && /no-cache/.test
 const manifest = await fetch(`${BASE}/manifest.webmanifest`);
 const icon = manifest.ok ? (await manifest.json()).icons?.[0]?.src : undefined;
 check(manifest.ok && /manifest\+json/.test(manifest.headers.get('content-type')) && icon && (await fetch(BASE + icon)).ok, `the web app manifest is served, with its icon (${icon})`);
+// For search engines: the pages name SITE_ORIGIN as theirs; robots.txt and the sitemap.
+const SITE = 'https://rr.example';
+const frontHtml = await (await fetch(`${BASE}/`)).text();
+check(/<meta name="description" content="[^"]{60,}"/.test(frontHtml) && frontHtml.includes(`<link rel="canonical" href="${SITE}/"`) && frontHtml.includes(`content="${SITE}/assets/site/og.jpg"`) && !frontHtml.includes('%SITE_ORIGIN%'), '/ has a description, its canonical address and link preview on SITE_ORIGIN');
+const about = await fetch(`${BASE}/about.html`);
+const aboutHtml = about.ok ? await about.text() : '';
+check(about.ok && aboutHtml.includes(`<link rel="canonical" href="${SITE}/about.html"`) && !aboutHtml.includes('%SITE_ORIGIN%'), '/about.html is served, with its canonical address');
+const robots = await fetch(`${BASE}/robots.txt`);
+check(robots.ok && (await robots.text()).includes(`Sitemap: ${SITE}/sitemap.xml`), 'robots.txt names the sitemap');
+const sitemap = await fetch(`${BASE}/sitemap.xml`);
+const sitemapXml = sitemap.ok ? await sitemap.text() : '';
+check(/xml/.test(sitemap.headers.get('content-type')) && sitemapXml.includes(`<loc>${SITE}/</loc>`) && sitemapXml.includes(`<loc>${SITE}/about.html</loc>`), 'sitemap.xml lists / and /about.html');
+// Through a proxy at another address (http://, www.) the pages move to SITE_ORIGIN; the game's
+// own requests and local ones stay.
+const viaProxy = (path, proto, host) => new Promise((done, fail) => {
+  http.get(`${BASE}${path}`, { headers: { host, 'x-forwarded-proto': proto, 'cf-connecting-ip': '203.0.113.9' } }, (r) => {
+    r.resume();
+    done({ status: r.statusCode, location: r.headers.location });
+  }).on('error', fail);
+});
+const toHttps = await viaProxy('/?a=1', 'http', 'rr.example');
+const fromWww = await viaProxy('/about.html', 'https', 'www.rr.example');
+const canonical = await viaProxy('/', 'https', 'rr.example');
+const mainIni = await viaProxy('/game/main.ini', 'http', 'www.rr.example');
+check(toHttps.status === 301 && toHttps.location === `${SITE}/?a=1` && fromWww.status === 301 && fromWww.location === `${SITE}/about.html` && canonical.status === 200 && mainIni.status === 200,
+  `pages through a proxy at http:// or www. redirect to SITE_ORIGIN, the game's files don't (${toHttps.status} ${fromWww.status} ${canonical.status} ${mainIni.status})`);
 for (const p of ['/game/arena104.dcr', '/game/robotwars.cct', '/index.html', '/assets/../package.json', '/app/../../../package.json'])
   check((await fetch(BASE + p)).status >= 400, `not served: ${p}`);
 

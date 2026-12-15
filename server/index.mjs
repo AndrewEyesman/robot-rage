@@ -25,9 +25,14 @@
 //   BOT_CONFIG_FILE=bots.json ...   the bots an external bot worker plays (docs/bots.md):
 //     logins, robot names, relay addresses, tiers and token digests; unset: no bots
 //   BOT_SESSION_MS ...   for tests: a bot session's lifetime (default 6 hours)
+//   SITE_ORIGIN=https://example.org ...   the site's public address, for the pages' canonical
+//     links and link previews, robots.txt and the sitemap; page requests that come through a
+//     proxy at another address (http://, www.) are redirected there. Unset: each request's own
+//     address, no redirects
 
 import { createServer } from "node:http";
 import { existsSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
@@ -51,6 +56,11 @@ const GAME_DIR = resolve(process.env.GAME_DIR || join(PUBLIC_DIR, "game"));
 // The game files the port fetches itself (main.ini is generated): the login screen's
 // bad-language list (port/web/src/director/net.ts). The movies are translated.
 const GAME_FILES = new Set(["badlanguage.txt"]);
+const SITE_ORIGIN = (process.env.SITE_ORIGIN || "").trim().replace(/\/+$/, "");
+// The pages search engines see, in the sitemap; the front page also as /game.html (the web
+// app manifest's start_url).
+const SITEMAP_PAGES = ["/", "/about.html"];
+const PAGES = new Set([...SITEMAP_PAGES, "/game.html", "/privacy.html", "/robots.txt", "/sitemap.xml"]);
 
 const log = createLog();
 const store = new Store(join(DATA_DIR, "db.json"), { botSessionMs: Number(process.env.BOT_SESSION_MS) || undefined });
@@ -168,6 +178,38 @@ function originOf(req) {
   return `${proto}://${req.headers.host}`;
 }
 
+// The address the pages name as theirs: SITE_ORIGIN, or this request's (only a plain host,
+// as it goes into the page).
+function siteOrigin(req) {
+  if (SITE_ORIGIN) return SITE_ORIGIN;
+  const proto = req.headers["x-forwarded-proto"] === "https" ? "https" : "http";
+  const host = /^[a-z0-9.-]+(:\d+)?$/i.test(req.headers.host || "") ? req.headers.host : "localhost";
+  return `${proto}://${host}`;
+}
+
+// A page asked for through a proxy (the tunnel) at an address other than SITE_ORIGIN: http://
+// or www., which search engines would count as a second copy of the site. Local requests
+// (tests, health checks) and everything the game itself fetches are served where they ask.
+function siteRedirect(req, pathname, search) {
+  if (!SITE_ORIGIN || !PAGES.has(pathname) || (req.method !== "GET" && req.method !== "HEAD")) return null;
+  if (!req.headers["x-forwarded-proto"] && !req.headers["cf-connecting-ip"]) return null;
+  return originOf(req) === SITE_ORIGIN ? null : SITE_ORIGIN + pathname + search;
+}
+
+function robotsTxt(origin) {
+  return `User-agent: *\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`;
+}
+
+async function sitemapXml(origin) {
+  const urls = [];
+  for (const page of SITEMAP_PAGES) {
+    const file = join(APP_DIR, page === "/" ? "game.html" : page);
+    const modified = await stat(file).then((st) => st.mtime.toISOString().slice(0, 10), () => null);
+    if (modified) urls.push(`  <url><loc>${origin}${page}</loc><lastmod>${modified}</lastmod></url>`);
+  }
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`;
+}
+
 // A request from this machine that didn't come through a proxy (one that adds
 // X-Forwarded-For, as a reverse proxy in front of the server would, or a Cloudflare
 // Tunnel's CF-Connecting-IP).
@@ -203,7 +245,15 @@ async function serveApp(req, res, pathname) {
     return GAME_FILES.has(name) ? route(GAME_DIR, name, "no-cache") : send(res, 404, "not found");
   }
   if (pathname.startsWith("/app/")) return route(APP_DIR, pathname, "public, max-age=31536000, immutable");
-  return route(APP_DIR, pathname === "/" ? "/game.html" : pathname, "no-cache");
+  const origin = siteOrigin(req);
+  if (pathname === "/robots.txt") return send(res, 200, robotsTxt(origin));
+  if (pathname === "/sitemap.xml") return send(res, 200, await sitemapXml(origin), "application/xml; charset=utf-8");
+  const page = pathname === "/" ? "/game.html" : pathname;
+  const path = resolveIn(APP_DIR, page);
+  if (!path) return send(res, 403, "forbidden");
+  // The pages' SITE_ORIGIN placeholders (canonical links, link previews) take the site's address.
+  const transform = page.endsWith(".html") ? (html) => html.replaceAll("%SITE_ORIGIN%", origin) : undefined;
+  return sendFile(req, res, path, { cacheControl: "no-cache", transform });
 }
 
 const server = createServer(async (req, res) => {
@@ -211,6 +261,11 @@ const server = createServer(async (req, res) => {
   // The game builds some paths as moviePath & "/" & file, giving "//".
   const pathname = url.pathname.replace(/\/{2,}/g, "/");
   try {
+    const redirect = APP_DIR && siteRedirect(req, pathname, url.search);
+    if (redirect) {
+      res.writeHead(301, { Location: redirect, "Cache-Control": "public, max-age=3600" });
+      return res.end();
+    }
     if (pathname === "/game/main.ini") {
       return send(res, 200, mainIni(originOf(req)));
     }
