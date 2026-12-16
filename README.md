@@ -286,6 +286,8 @@ needed; see `docs/notes.md`.
 - **[dirplayer-rs](https://github.com/igorlira/dirplayer-rs)** by @igorlira, the
   Shockwave emulator whose file parsers extract the game's assets and which runs the
   original for comparison.
+- **pionner** (@pionner121), who wrote the bots: their simulation, weapons, driver and
+  match logic (`port/web/src/bots/worker/`), first as a bot worker of his own.
 
 ## License
 

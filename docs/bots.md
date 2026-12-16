@@ -153,7 +153,7 @@ challenger's parts it can't fight yet), and a match that takes and sends SMUS fr
 `tick()` each 50 ms. `engine.ts` picks the engine, which loads with the first challenge as
 a chunk of its own.
 
-The engine is the code of the former bot worker (`bots/worker/`: its simulation, weapons
+The engine is pionner's code, from the former bot worker (`bots/worker/`: its simulation, weapons
 with their measured 3D numbers in `mounts.json`, driver and match logic, with
 `worker/index.ts` fitting it to the interface), changed only to run in a browser: the
 arena's map read from the page's `/assets` (the same mattes, byte for byte), SMUS without

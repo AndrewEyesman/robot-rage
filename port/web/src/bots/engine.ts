@@ -1,6 +1,6 @@
 // The in-tab bots' engine (engine-api.ts), loaded with the first challenge as a chunk of
-// its own. None is in this build yet: every challenge to a bot is declined.
+// its own: the former bot worker's code (worker/).
 
 import type { BotEngine } from './engine-api';
 
-export const loadBotEngine = (): Promise<BotEngine> => Promise.reject(new Error('no bot engine in this build'));
+export const loadBotEngine = (): Promise<BotEngine> => import('./worker').then((m) => m.engine);
