@@ -23,6 +23,14 @@
 // at all: the original's lobby sends an empty PASS, the port's its session
 // (gameFixes.ircAuth). A refused nick gets ERROR and a closed connection; the lobby takes
 // that as a failed connection, tries again and, after 10 tries, goes back to the garage.
+//
+// Bots (bots/identities.mjs, docs/bots.md): every configured bot is a permanent member of
+// one room (`botRoom`, BOT_ROOM), by the nick `botNicks()` gives, which nobody can take
+// (index.mjs refuses a bot's name to everyone). It shows wherever the lobby looks for
+// players (NAMES and the JOIN reply, LIST counts, ISON), but has no connection: it sends
+// nothing, a private message to it goes nowhere (the challenger's tab plays the bot and
+// answers for it before anything is sent), and it is in no room's member list, so a room
+// with only bots in it is dropped like an empty one. Bots aren't counted as users online.
 
 import { Bucket, LIMITS } from "./limits.mjs";
 
@@ -40,14 +48,39 @@ export function robotNameOfNick(nick) {
   return decoded.slice(0, -4);
 }
 
+/** A robot's lobby nick: "_R" & rank character & its name with odd characters as "_<hex>" (robotwars formatInternalUserName) & ipcode. */
+export function lobbyNick(robotname, rankChar, ipcode) {
+  let name = "";
+  for (let i = 0; i < robotname.length; i++) {
+    const ch = robotname.charCodeAt(i);
+    if (ch < 48 || ch > 122 || ch === 95 || (ch < 65 && i === 0) || ch === 64 || ch === 60 || ch === 62) name += "_" + ch.toString(16).toUpperCase().padStart(2, "0");
+    else name += robotname[i];
+  }
+  return `_R${rankChar}${name}${ipcode}`;
+}
+
 export class IrcServer {
-  constructor({ log, motd = [], maxUsers = 200, limits = LIMITS }) {
+  // `botRoom`, `botNicks()`: the bots' room and their nicks (see the top).
+  constructor({ log, motd = [], maxUsers = 200, limits = LIMITS, botRoom = "", botNicks = () => [] }) {
     this.log = log;
     this.motd = motd;
     this.maxUsers = maxUsers;
     this.limits = limits;
     this.clients = new Set();
     this.channels = new Map(); // "#name" -> Set<client>
+    this.botRoom = botRoom;
+    this.botNicks = botNicks;
+  }
+
+  /** The bots in a room (by its lowercased name): placeholders that never send or receive. */
+  botsIn(key) {
+    if (!this.botRoom || key !== this.botRoom.toLowerCase()) return [];
+    return this.botNicks().map((nick) => ({ nick, bot: true, registered: true }));
+  }
+
+  /** How many are in a room (by its lowercased name), its bots included. */
+  roomSize(key) {
+    return (this.channels.get(key)?.members.size ?? 0) + this.botsIn(key).length;
   }
 
   // `send(line)` delivers one line to the socket; `address` is the token the
@@ -175,6 +208,8 @@ export class IrcServer {
     const refused = client.admit(nick, client.pass);
     if (refused) return this.drop(client, refused);
     const other = this.findNick(nick);
+    // A bot's nick is refused before this (index.mjs); a bot is never replaced.
+    if (other?.bot) return this.reply(client, "433", `${nick} :Nickname is already in use`);
     if (other && other !== client) {
       // The emulator never closes the socket of a dropped Multiuser instance,
       // so a tab coming back from a match still holds its old nick.
@@ -188,9 +223,12 @@ export class IrcServer {
     this.maybeWelcome(client);
   }
 
+  /** The connection with this nick, or a bot's placeholder ({ nick, bot: true }). */
   findNick(nick) {
     const lower = nick.toLowerCase();
-    return [...this.clients].find((c) => c.nick?.toLowerCase() === lower);
+    const client = [...this.clients].find((c) => c.nick?.toLowerCase() === lower);
+    if (client || !this.botRoom) return client;
+    return this.botsIn(this.botRoom.toLowerCase()).find((b) => b.nick.toLowerCase() === lower);
   }
 
   onlineCount() {
@@ -252,6 +290,8 @@ export class IrcServer {
       return;
     }
     const recipient = this.findNick(target);
+    // A bot answers nothing; its player's tab answers for it before sending.
+    if (recipient?.bot) return;
     if (recipient?.registered) recipient.send(line);
     else this.reply(client, "401", `${target} :No such nick/channel`);
   }
@@ -270,8 +310,9 @@ export class IrcServer {
   }
 
   names(client, name) {
-    const channel = this.channels.get(name?.toLowerCase());
-    const nicks = channel ? [...channel.members].map((c) => c.nick).join(" ") : "";
+    const key = name?.toLowerCase();
+    const channel = this.channels.get(key);
+    const nicks = [...this.botsIn(key), ...(channel?.members ?? [])].map((c) => c.nick).join(" ");
     this.reply(client, "353", `= ${channel?.name ?? name} :${nicks}`);
     this.reply(client, "366", `${channel?.name ?? name} :End of /NAMES list.`);
   }
@@ -280,14 +321,22 @@ export class IrcServer {
   list(client, filter) {
     this.reply(client, "321", "Channel :Users  Name");
     const masks = filter ? filter.split(",").filter(Boolean).map(maskPattern) : [/^/];
-    for (const channel of this.channels.values()) {
+    for (const [key, channel] of this.channels) {
       if (!masks.some((mask) => mask.test(channel.name))) continue;
-      this.reply(client, "322", `${channel.name} ${channel.members.size} :`);
+      this.reply(client, "322", `${channel.name} ${this.roomSize(key)} :`);
+    }
+    // The bots' room is never empty, though no player may be in it.
+    const botKey = this.botRoom.toLowerCase();
+    const listed = new Set();
+    if (this.botRoom && !this.channels.has(botKey) && this.botsIn(botKey).length && masks.some((mask) => mask.test(this.botRoom))) {
+      this.reply(client, "322", `${this.botRoom} ${this.roomSize(botKey)} :`);
+      listed.add(botKey);
     }
     // Rooms the client asked for by name but nobody is in yet still need an entry.
     for (const name of filter ? filter.split(",") : []) {
-      if (name && !/[*?]/.test(name) && !this.channels.has(name.toLowerCase())) {
-        this.reply(client, "322", `${name} 0 :`);
+      const key = name.toLowerCase();
+      if (name && !/[*?]/.test(name) && !this.channels.has(key) && !listed.has(key)) {
+        this.reply(client, "322", `${name} ${this.roomSize(key)} :`);
       }
     }
     this.reply(client, "323", ":End of /LIST");

@@ -25,6 +25,11 @@
 // they've been silent too long (server/relay.mjs), as when the player leaves. A hidden
 // desktop tab keeps playing (player.ts), so it keeps saying so.
 //
+// Local peers (setLocalPeers; port/web/src/bots/tabbot.ts): a bot plays inside this tab.
+// IRC lines the lobby sends to a bot's nick go to it instead of the server, and its
+// replies come back as lines from the server would; a P2P connection to a bot's address
+// is an in-memory link to it instead of a relay socket. The scripts can't tell.
+//
 // Where dirplayer is known to differ from Director (docs/inventory.md), this follows
 // Director: points and rects keep float components, sendNetMessage returns an error
 // code instead of failing, a lost connection is reported with Multiuser's own
@@ -48,6 +53,29 @@ const sidParam = () => {
   const sid = relaySession();
   return sid ? `&sid=${encodeURIComponent(sid)}` : '';
 };
+
+/** An in-memory connection to a peer in this tab: SMUS frames (with their 6-byte header) both ways. */
+export interface LocalLink {
+  send(frame: Uint8Array): void;
+  close(): void;
+}
+
+/** Peers that live in this tab (see the top). */
+export interface LocalPeers {
+  /**
+   * An IRC line this tab's lobby is about to send (without its line end): true when a
+   * local peer took it. `reply` hands lines to the lobby as from the server; `nick` is
+   * the lobby's own nick.
+   */
+  irc(line: string, nick: string, reply: (line: string) => void): boolean;
+  /** A P2P connection to `host` as `user`: a link to a local peer, or null for the relay. */
+  connect(host: string, user: string, peer: { deliver(frame: Uint8Array): void; closed(): void }): LocalLink | null;
+}
+
+let localPeers: LocalPeers | null = null;
+export function setLocalPeers(p: LocalPeers | null) {
+  localPeers = p;
+}
 
 /** "There is no current connection": a connection that failed or went away. The arena and lobby test for it. */
 export const ERR_NO_CONNECTION = -2147216214;
@@ -150,6 +178,10 @@ export class MultiuserXtra {
   private lastClose = '';
   private openedAt = 0;
   private heardAt = 0;
+  /** A P2P connection to a peer in this tab, in place of the relay socket (see the top). */
+  private local: LocalLink | null = null;
+  /** The lobby's IRC nick (its NICK line), for local peers' replies. */
+  private ircNick = '';
 
   /** setNetMessageHandler(#handler, scriptObject, subject, sender, passMessage) */
   setNetMessageHandler(handler: unknown, target?: unknown, subject?: unknown, sender?: unknown, passMessage?: unknown): number {
@@ -194,6 +226,7 @@ export class MultiuserXtra {
     this.mode = (mode instanceof LSymbol && mode.name.toLowerCase() === 'text') || mode === 1 ? 'text' : 'smus';
     this.userID = user;
     this.listener = false;
+    if (port === 1626 && localPeers && this.openLocal(host, user, movieID, password)) return 0;
     const url = IRC_PORTS.has(port) ? `${wsBase()}/ws/irc?addr=${encodeURIComponent(myAddress())}` : port === 1626 ? `${wsBase()}/ws/p2p/connect?addr=${encodeURIComponent(host)}${sidParam()}` : '';
     if (!url) {
       warnOnce(`Multiuser: no route to ${host}:${port}`);
@@ -230,9 +263,14 @@ export class MultiuserXtra {
       content = propOf(a, 'content');
       // #udp: there is no UDP over a WebSocket.
     }
+    if (this.local) {
+      const names = recipients instanceof LList ? recipients.items.map(str) : unset(recipients) ? [] : [str(recipients)];
+      this.local.send(encodeMessage({ errorCode: 0, recipients: names, senderID: this.userID, subject: subject === undefined ? '' : str(subject), content: content as LValue, timeStamp: stamp() }));
+      return 0;
+    }
     if (!this.ws || this.closedByUs || this.ws.readyState > WebSocket.OPEN) return ERR_NO_CONNECTION;
     if (this.mode === 'text') {
-      this.send(str(content));
+      this.sendText(str(content));
       return 0;
     }
     const names = recipients instanceof LList ? recipients.items.map(str) : unset(recipients) ? [] : [str(recipients)];
@@ -277,6 +315,9 @@ export class MultiuserXtra {
    * its instance (gMultiuserInstanceIRC = VOID).
    */
   dispose() {
+    const local = this.local;
+    this.local = null;
+    local?.close();
     live.delete(this);
     this.closeLinks();
     this.closedByUs = true;
@@ -323,6 +364,7 @@ export class MultiuserXtra {
 
   /** Not Director's: whether the connection is open or opening (not closed, failed or lost). */
   get connected(): boolean {
+    if (this.local) return true;
     return !!this.ws && !this.closedByUs && this.ws.readyState <= WebSocket.OPEN;
   }
 
@@ -347,6 +389,52 @@ export class MultiuserXtra {
   }
 
   // ---------------------------------------------------------------- transport
+
+  /** A P2P connection to a local peer (see the top): false when `host` isn't one. */
+  private openLocal(host: string, user: string, movieID: string, password: string): boolean {
+    let link: LocalLink | null = null;
+    const current = () => this.local === link && !!link;
+    link = localPeers!.connect(host, user, {
+      deliver: (frame) => {
+        if (!current()) return;
+        try {
+          this.receive({ ...decodeMessage(frame.subarray(6)), timeStamp: stamp() });
+        } catch (e) {
+          console.warn('Multiuser: bad message', e);
+        }
+      },
+      closed: () => {
+        if (!current()) return;
+        this.local = null;
+        this.receive({ errorCode: ERR_NO_CONNECTION, recipients: [this.userID], senderID: 'System', subject: 'ConnectionProblem', content: undefined, timeStamp: 0 });
+      },
+    });
+    if (!link) return false;
+    this.dispose();
+    this.closedByUs = false;
+    this.opened = true;
+    this.relayReason = 'a bot in this tab';
+    this.local = link;
+    link.send(encodeMessage({ errorCode: 0, recipients: ['System'], senderID: user, subject: 'Logon', content: new LList([movieID, user, password]), timeStamp: 0 }));
+    this.receive({ errorCode: 0, recipients: [user], senderID: 'System', subject: 'ConnectToNetServer', content: undefined, timeStamp: 0 });
+    return true;
+  }
+
+  /** IRC text: the lines for local peers go to them, the rest to the server. */
+  private sendText(text: string) {
+    if (!localPeers) return this.send(text);
+    const lines = text.split(/(?<=\r\n|\n|\r(?!\n))/);
+    let out = '';
+    for (const line of lines) {
+      const bare = line.replace(/[\r\n]+$/, '');
+      const nick = /^NICK\s+(\S+)/i.exec(bare);
+      if (nick) this.ircNick = nick[1];
+      const reply = (l: string) => this.receive({ errorCode: 0, recipients: [this.userID], senderID: 'System', subject: 'String', content: l + '\r\n', timeStamp: 0 });
+      if (bare && localPeers.irc(bare, this.ircNick, reply)) continue;
+      out += line;
+    }
+    if (out) this.send(out);
+  }
 
   private open(url: string, logon: Uint8Array | null, announce: boolean) {
     this.dispose();
@@ -630,6 +718,9 @@ export function xtra(name: string): typeof MultiuserXtra {
 export function newMultiuser(): MultiuserXtra {
   return new MultiuserXtra();
 }
+
+/** A message's time stamp on a local link: the arena measures lag from these, as from the relay's. */
+const stamp = () => Date.now() % 2 ** 32;
 
 // ---------------------------------------------------------------- SMUS encoding
 

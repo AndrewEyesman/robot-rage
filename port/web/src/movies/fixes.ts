@@ -133,6 +133,8 @@ import { latin1Text } from '../director/net';
 import { rocket_encrypt } from './robotwars/s072-rocket-encrypt';
 import { emptyRobotProplist } from './robotwars/s011-purl';
 import { onSettingChange, setting } from '../settings';
+// The bots play in this tab (the lobby's messages to them and their matches never leave it).
+import '../bots/tabbot';
 
 const query = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
 const quirks = (query.get('quirks') ?? '').split(',');

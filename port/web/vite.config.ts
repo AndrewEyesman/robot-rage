@@ -14,6 +14,10 @@ const server = process.env.RR_SERVER ?? 'http://127.0.0.1:8091';
 // public/ holds the web app manifest (its icon is a game bitmap from /assets).
 export default defineConfig({
   publicDir: 'public',
+  // A dev server of a check's own (port/tools/bot-tab-test.mjs) keeps its optimized
+  // dependencies apart: two servers sharing one cache re-optimize under each other and
+  // reload each other's pages.
+  ...(process.env.VITE_CACHE_DIR ? { cacheDir: process.env.VITE_CACHE_DIR } : {}),
   server: {
     port: 8092,
     host: '127.0.0.1',

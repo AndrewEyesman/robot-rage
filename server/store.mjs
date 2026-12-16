@@ -12,14 +12,12 @@ import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { LIMITS, normalizeAddress } from "./limits.mjs";
 
 const MAX_SESSIONS = 50;
-const BOT_SESSION_MS = 6 * 60 * 60_000; // a bot session's fixed lifetime; the worker asks for a new one before it ends (docs/bots.md)
 const TOUCH_MS = 60 * 60_000; // how stale a session's last use may get before it's rewritten
 
 export class Store {
-  constructor(path, { sessionTtlMs = LIMITS.sessionTtlMs, botSessionMs = BOT_SESSION_MS } = {}) {
+  constructor(path, { sessionTtlMs = LIMITS.sessionTtlMs } = {}) {
     this.path = path;
     this.sessionTtlMs = sessionTtlMs;
-    this.botSessionMs = botSessionMs;
     this.db = { nextId: 1000, members: {}, robots: {}, sessions: {}, matches: {}, bans: [] };
     if (existsSync(path)) this.db = { ...this.db, ...JSON.parse(readFileSync(path, "utf8")) };
     this.saveTimer = null;
@@ -68,13 +66,12 @@ export class Store {
   }
 
   createSession(member, now = Date.now()) {
-    const sid = randomBytes(member.bot === true ? 32 : 12).toString("hex");
+    const sid = randomBytes(12).toString("hex");
     const name = member.name.toLowerCase();
     const own = Object.entries(this.db.sessions).filter(([, s]) => s.name === name);
     own.sort((a, b) => lastUse(a[1]) - lastUse(b[1]));
     for (const [old] of own.slice(0, Math.max(0, own.length - MAX_SESSIONS + 1))) delete this.db.sessions[old];
     this.db.sessions[sid] = { memberId: member.id, name, created: now, last: now };
-    if (member.bot === true) this.db.sessions[sid].expires = now + this.botSessionMs;
     this.save();
     return sid;
   }
@@ -88,7 +85,7 @@ export class Store {
       this.save();
       return undefined;
     }
-    if (!session.expires && now - lastUse(session) > Math.min(TOUCH_MS, this.sessionTtlMs / 10 || TOUCH_MS)) {
+    if (now - lastUse(session) > Math.min(TOUCH_MS, this.sessionTtlMs / 10 || TOUCH_MS)) {
       session.last = now;
       this.save();
     }
@@ -96,11 +93,7 @@ export class Store {
   }
 
   sessionExpired(session, now) {
-    return session.expires ? now >= session.expires : this.sessionTtlMs && now - lastUse(session) > this.sessionTtlMs;
-  }
-
-  sessionDeadline(sid) {
-    return Object.hasOwn(this.db.sessions, sid) ? this.db.sessions[sid].expires : undefined;
+    return this.sessionTtlMs && now - lastUse(session) > this.sessionTtlMs;
   }
 
   endSession(sid) {

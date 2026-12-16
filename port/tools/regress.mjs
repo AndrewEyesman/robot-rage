@@ -378,6 +378,8 @@ const CHECKS = [
   { name: 'multiuser', cmd: ['npx', 'tsx', '../tools/multiuser-test.mts', String(SERVER_PORT), ...(live ? [] : ['lobbytest@home.lan', 'rage2005', 'Lobbyist'])], cwd: 'port/web' },
   // Direct (WebRTC) connections: the switch and a fall back mid-stream lose and reorder nothing; ?p2p=relay, ?p2p=fail.
   { name: 'multiuser-p2p', cmd: ['node', 'port/tools/p2p-test.mjs', APP] },
+  // A bot match played in the tab (port/web/src/bots/tabbot.ts), through the real lobby, on servers of its own (the suite's has no bots).
+  { name: 'bot-tab-match', cmd: ['node', 'port/tools/bot-tab-test.mjs'], slow: true },
   { name: 'physics-trace', cmd: ['node', 'port/tools/physics-trace.mjs', String(SERVER_PORT), APP], slow: true },
   { name: 'weapons-drawn-in-place', cmd: ['node', 'port/tools/stray-check.mjs', APP], slow: true },
   { name: 'check3d', cmd: ['node', 'port/tools/check3d.mjs', APP], slow: true },

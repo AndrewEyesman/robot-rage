@@ -52,16 +52,21 @@
 // owner next loads or saves the robot (after its last unconfirmed report has had
 // time to be confirmed); the prize becomes a pending credit (economy).
 //
-// Bots (bots/identities.mjs, `isBot`; docs/bots.md): a ranked robot's match with one in its
-// own ranking band (as between players: lobby060_ getRankClass) plays for credits only, capped per account per UTC day (`botCreditsPerDay`; 0 makes every bot
-// match a friendly). Its rounds count as a ranked match's do, when the player's report and
-// the bot worker's agree, but change no score or stats; the prize is a ranked match's (10
-// per confirmed round won, if won >= lost), cut to what is left of the account's day. A
-// void in a bot match blames nobody (the worker's simulation can disagree with a player's
-// arena), and the bot's side never earns. A match with a bot in another band, or an unranked
-// robot's, is a friendly. Only the bot's claim can be a walkover (a player
-// who left loses the round); a player's claim when the bot vanishes counts nothing. An unranked robot's match with a bot is a
-// friendly, as with any robot of another preset.
+// Bots (bots/identities.mjs, `isBot`; docs/bots.md): the player's own tab plays the bot,
+// as the match's host, so the player starts the match (api.mjs setrwgames: the bot's robot
+// always the host, the player's session owning the guest) and nobody else is there to
+// agree with its reports. A ranked robot's match with a bot in its own ranking band (as
+// between players: lobby060_ getRankClass) plays for credits only, capped per account per
+// UTC day (`botCreditsPerDay`; 0 makes every bot match a friendly). Each of the player's
+// reports counts at once (`counted`), its own claims and walkovers included, up to the
+// first to three rounds won; the bot's robot never reports (no session owns it). The
+// prize is a ranked match's (10 per round won, if won >= lost), cut to what is left of
+// the account's day; the bot's side never earns. A modified tab can claim every round, so
+// the daily cap is what bounds a bot match: every path to credits goes through
+// takeBotCredits, by the account. Nothing else changes: no score, stats, highscore or void
+// counts for anyone, and the rounds don't count on the accounts' records (`bump`: those
+// are rounds two players agreed on). A match with a bot in another band, or an unranked
+// robot's, is a friendly.
 
 import { isUnranked } from "./presets.mjs";
 import { rankIndex } from "./bots/tiers.mjs";
@@ -139,10 +144,15 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
       .sort((x, y) => y.started - x.started)[0];
   }
 
-  /** setrwgames: the host starts a match. `authenticated`: the sender's session owns the host robot. */
+  /**
+   * setrwgames: the host starts a match. `authenticated`: the sender's session owns the host
+   * robot, or in a bot match (the bot always the host) the guest.
+   */
   function start(host, guest, authenticated, now = Date.now()) {
     prune(now);
     if (!host || !guest || host.robotid === guest.robotid || host.memberId === guest.memberId) return undefined;
+    // A bot only ever hosts, against a player (two bots, or a bot as the guest: api.mjs refuses).
+    if (isBot(guest.robotid)) return undefined;
     const open = openMatchOf(host.robotid, guest.robotid, now);
     // An unauthenticated start (an old client, or anyone) can't replace a match in progress.
     if (open && !authenticated) return open;
@@ -155,7 +165,7 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
     const bot = isBot(host.robotid) || isBot(guest.robotid);
     const household = !bot && sharedNetwork(host, guest, now);
     const unrankedRobot = isUnranked(host) || isUnranked(guest);
-    const samePreset = isUnranked(host) && host.preset === guest.preset && !overLimit && !household;
+    const samePreset = !bot && isUnranked(host) && host.preset === guest.preset && !overLimit && !household;
     // A ranked robot against a bot in its own ranking band plays for credits only; an unranked robot never earns.
     const sameBand = rankIndex(host.score ?? 0) === rankIndex(guest.score ?? 0);
     const botPays = bot && !unrankedRobot && sameBand && botCreditsPerDay > 0;
@@ -189,8 +199,10 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
   /** A confirmed round: the tally, and (ranked) the robots' stats and scores. */
   function count(m, winner, own, opponent) {
     m.rounds++;
-    bump(m.host, "rounds");
-    bump(m.guest, "rounds");
+    if (!m.bot) {
+      bump(m.host, "rounds");
+      bump(m.guest, "rounds");
+    }
     const t = m.tally;
     if (!winner) {
       t[m.host].draw++;
@@ -212,11 +224,10 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
    * the robot ids whose accounts the void counts against, as `kind`.
    */
   function voidRound(m, kind, reports, blamed, now) {
-    if (m.bot) blamed = [];
     (m.voids ||= []).push({ at: now, kind, reports, blamed });
     if (m.voids.length > MAX_VOIDS) m.voids.splice(0, m.voids.length - MAX_VOIDS);
     for (const id of blamed) bump(id, kind);
-    log("result void", m.id, kind, blamed.length ? `(${blamed.map(nameOf).join(", ")})` : m.bot ? "(nobody's: a bot match)" : "(nobody's: the claimant left first)");
+    log("result void", m.id, kind, blamed.length ? `(${blamed.map(nameOf).join(", ")})` : "(nobody's: the claimant left first)");
   }
 
   /**
@@ -259,10 +270,6 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
       const otherId = id === m.host ? m.guest : m.host;
       const theirLeave = m.left[otherId];
       const myLeave = m.left[id];
-      // A bot match pays only for rounds the bot agreed to: a player's lone claim is never a
-      // walkover (a worker restarting mid-round counts nothing); the bot's still is, as a
-      // player who quits a losing round loses it (it can only lower the player's prize).
-      if (m.bot && !isBot(id)) continue;
       if (theirLeave === undefined || Math.abs(claim.at - theirLeave) > WALKOVER_MS) continue;
       if (myLeave !== undefined && myLeave < theirLeave) continue;
       if (m.pending[otherId]) continue;
@@ -303,6 +310,7 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
       log(`result ignored: a friendly with ${m.bot ? "a bot" : "an unranked robot"}`, own.robotname, "vs", opponent.robotname);
       return "friendly";
     }
+    if (m.bot) return counted(m, own, opponent, winner, now);
     resolve(m, now);
     if (m.closed) return "over";
     m.last = now;
@@ -328,6 +336,22 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
     m.pending[own.robotid] = { winner, at: now };
     store.save();
     return "pending";
+  }
+
+  /**
+   * A bot match's round, reported by the player: it counts at once, as the player's tab
+   * saw it (it played both sides). Never a report as the bot's robot.
+   */
+  function counted(m, own, opponent, winner, now) {
+    if (isBot(own.robotid)) {
+      log("result ignored: a report as a bot", own.robotname, "vs", opponent.robotname);
+      return "nomatch";
+    }
+    m.last = now;
+    count(m, winner, own, opponent);
+    log("result counted", m.id, "round", m.rounds, "winner", winner || "tie", "(a bot match: the player's report)");
+    store.save();
+    return "confirmed";
   }
 
   /**

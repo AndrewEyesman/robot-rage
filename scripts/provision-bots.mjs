@@ -1,22 +1,18 @@
 #!/usr/bin/env node
-// Makes the bots' credentials (docs/bots.md, "Setting up"): fourteen bots, two per tier
-// (server/bots/tiers.mjs) and a premium one in tiers 4 and 5, each with a new random 32-byte
-// token. Writes the game server's configuration (BOT_CONFIG_FILE: logins, robot names,
-// relay addresses, tiers, the premium flag and the tokens' SHA-256 digests, no tokens) and
-// the bot worker's tokens file (one token a line, in the same order). Both files read-only
-// (0444); new directories 0700. Tokens are never printed.
+// Writes the bots' configuration (docs/bots.md, "Setting up"): fourteen bots, two per tier
+// (server/bots/tiers.mjs) and a premium one in tiers 4 and 5, under the reserved names
+// (server/bots/names.mjs). The file (BOT_CONFIG_FILE) holds each bot's login, robot name,
+// tier and the premium flag; nothing in it is secret any more (no worker logs the bots in).
 //
-//   node scripts/provision-bots.mjs [--config deploy/bot-secrets/game/bots.json]
-//                                   [--tokens deploy/bot-secrets/worker/tokens] [--force]
+//   node scripts/provision-bots.mjs [--config deploy/bot-secrets/game/bots.json] [--force]
 //
-// Meant to run on the bot worker's host, by whoever runs the worker: the tokens stay there,
-// and only bots.json goes to the game server's operator.
-//
-// Existing files are kept unless --force (which replaces both, revoking every old token).
-// The bots' logins, names and addresses stay the same, so their robots carry over.
+// The default path is the one docker-compose.bot-server.yml reads. An existing file is
+// kept unless --force. The bots' logins and names stay the same, so their robots carry
+// over; a bots.json from the bot worker's days (with token digests and relay addresses)
+// still loads as it is.
 
-import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -27,55 +23,32 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const { values } = parseArgs({
   options: {
     config: { type: "string", default: resolve(ROOT, "deploy/bot-secrets/game/bots.json") },
-    tokens: { type: "string", default: resolve(ROOT, "deploy/bot-secrets/worker/tokens") },
     force: { type: "boolean", default: false },
   },
 });
 const configPath = resolve(values.config);
-const tokensPath = resolve(values.tokens);
-if (configPath === tokensPath) throw new Error("--config and --tokens must be different files");
 
-const existing = [configPath, tokensPath].filter((path) => existsSync(path));
-if (existing.length && !values.force) {
-  console.error(`refusing to overwrite ${existing.join(" and ")} (--force replaces them and revokes every old token)`);
+if (existsSync(configPath) && !values.force) {
+  console.error(`refusing to overwrite ${configPath} (--force replaces it)`);
   process.exit(1);
 }
 
-const named = [
+const bots = [
   ...NAMES.map((robotName, i) => ({ robotName, tier: Math.floor(i / 2) % TIER_COUNT })),
   ...Object.keys(PREMIUM).map((tier) => ({ robotName: PREMIUM_NAMES[tier], tier: Number(tier), premium: true })),
-];
-const bots = named.map(({ robotName, tier, premium }, i) => ({
-  login: `${robotName.toLowerCase()}@bot.robotrage`,
-  robotName,
-  address: `10.0.${i}.0`,
-  tier,
-  ...(premium && { premium }),
-  token: randomBytes(32).toString("hex"),
-}));
-const config = bots.map(({ token, ...bot }) => ({ ...bot, tokenSha256: createHash("sha256").update(token).digest("hex") }));
+].map(({ robotName, tier, premium }) => ({ login: `${robotName.toLowerCase()}@bot.robotrage`, robotName, tier, ...(premium && { premium }) }));
 
-for (const path of [configPath, tokensPath]) {
-  const dir = dirname(path);
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
-  else if (statSync(dir).mode & 0o077) console.warn(`warning: ${dir} is open to other users (chmod 700 it)`);
-}
-
-// Each file is written beside its target and renamed over it, so --force replaces the
-// read-only files whole and a failure leaves the old ones. The tokens are readable by their
-// owner only; bots.json holds only digests (the game server's container reads it).
-const temps = [];
+const dir = dirname(configPath);
+if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
+// Written beside its target and renamed over it, so --force replaces a read-only file
+// whole and a failure leaves the old one.
+const temp = `${configPath}.${randomBytes(6).toString("hex")}.tmp`;
 try {
-  for (const [path, text, mode] of [[configPath, JSON.stringify(config, null, 2) + "\n", 0o444], [tokensPath, bots.map((b) => b.token).join("\n") + "\n", 0o400]]) {
-    const temp = `${path}.${randomBytes(6).toString("hex")}.tmp`;
-    temps.push(temp);
-    writeFileSync(temp, text, { flag: "wx", mode });
-  }
-  renameSync(temps[0], configPath);
-  renameSync(temps[1], tokensPath);
+  writeFileSync(temp, JSON.stringify(bots, null, 2) + "\n", { flag: "wx", mode: 0o444 });
+  renameSync(temp, configPath);
 } finally {
-  for (const temp of temps) rmSync(temp, { force: true });
+  rmSync(temp, { force: true });
 }
 
-console.log(`${bots.length} bots: the game server's configuration in ${configPath} (send only this file to the game's operator), the worker's tokens in ${tokensPath} (keep them on this host)`);
-for (const { robotName, login, address, tier, premium } of bots) console.log(`  tier ${tier}${premium ? "p" : " "} ${robotName.padEnd(12)} ${login.padEnd(30)} ${address}`);
+console.log(`${bots.length} bots in ${configPath}`);
+for (const { robotName, login, tier, premium } of bots) console.log(`  tier ${tier}${premium ? "p" : " "} ${robotName.padEnd(12)} ${login}`);

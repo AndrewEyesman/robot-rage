@@ -1,25 +1,29 @@
-// Checks of the server's side of the bots (server/bots, docs/bots.md), with no bot
-// worker: raw HTTP and WebSocket clients stand in for one.
+// Checks of the server's side of the bots (server/bots, docs/bots.md). The bots sit in the
+// lobby without any connection, and the challenger's own tab plays their matches as the
+// host; these checks play the tab's part with raw HTTP and WebSocket clients.
 //
-//   1. in-process: the tiers' builds, the paint jobs, BOT_CONFIG_FILE's validation and
-//      seeding, a clash with a player's login or robot (an error, the player untouched),
-//      retired bots, the bots' names refused to new robots with or without configuration,
-//      the provisioning script, bot matches for credits only (agreed rounds, a daily
-//      limit per account; friendlies for unranked robots or with the limit at 0) and bots
-//      off the highscore, the actions a bot session may use, getbots, #aibot and #botcredits;
-//   2. over a real game server: no bot endpoint without configuration; tokens, the
-//      reservations of a bot's login, nick, robot and relay address (each refusal's
-//      reason), the bot session in the header and as PASS, nicks the game would read as
-//      another name, the relay's sender checks, the lobby as a bot uses it (ipcode 0000,
-//      its relay address in SMUS_GetIP, an unranked robot's challenge), a broken file or a
-//      clash stopping the server, token rotation, fourteen bots from one address under
-//      tight per-address limits, and a bot session's fixed lifetime (BOT_SESSION_MS).
+//   1. in-process: the tiers' builds, the paint jobs, BOT_CONFIG_FILE's validation (an
+//      older file with token digests and relay addresses still loads) and seeding, the
+//      bots' lobby nicks, a clash with a player's login or robot (an error, the player
+//      untouched), retired bots, the bots' names refused to new robots with or without
+//      configuration, the provisioning script, getbots, #aibot and #botcredits, the bot
+//      room in the lobby (a room with only bots in it is dropped), and bot matches: the
+//      player starts them with the bot as host, they pay credits only, on the player's
+//      reports alone, up to the daily limit per account whatever is tried (parallel and
+//      short matches, rounds past the end, reports as the bot or for another account's
+//      robot or a match the session didn't start, two own robots), and change nothing
+//      else; friendlies for unranked robots, another band or the limit at 0;
+//   2. over a real game server: no bots without configuration and no bot endpoint either
+//      way; the bots in the lobby (NAMES, the JOIN reply, LIST, ISON, private messages to
+//      them go nowhere) in BOT_ROOM; their nicks and names refused to players in the lobby
+//      and on the relay; a whole bot match as the tab plays it; a nick following its bot's
+//      score at the next start; a broken file, a bad BOT_ROOM or a clash stopping the
+//      server.
 //
 //   node scripts/test-bots.mjs [unit|server]
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,7 +35,7 @@ import { BotIdentities } from "../server/bots/identities.mjs";
 import { NAMES, PREMIUM_NAMES } from "../server/bots/names.mjs";
 import { botPaintMap } from "../server/bots/paint.mjs";
 import { PREMIUM, rankIndex, tierBot, TIERS } from "../server/bots/tiers.mjs";
-import { buildMessage, parseEnvelope } from "../server/relay.mjs";
+import { IrcServer, lobbyNick, robotNameOfNick } from "../server/irc.mjs";
 import { Store } from "../server/store.mjs";
 import { createApi } from "../server/api.mjs";
 import { loadLimits } from "../server/limits.mjs";
@@ -44,8 +48,6 @@ const only = process.argv[2];
 const RESERVED = [...NAMES, ...Object.values(PREMIUM_NAMES)];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const digest = (token) => createHash("sha256").update(token).digest("hex");
-const newToken = () => randomBytes(32).toString("hex");
 async function waitFor(check, what, timeout = 3000) {
   const end = Date.now() + timeout;
   for (;;) {
@@ -57,6 +59,8 @@ async function waitFor(check, what, timeout = 3000) {
 }
 const prop = (text, name) => text.match(new RegExp(`#${name}: ("[^"]*"|-?\\d+)`))?.[1]?.replace(/"/g, "");
 const STARTING = "[#robotDescription: [#ram: [#r1], #torn: [], #hjul: [#h2], #motor: [#ma1], #batteri: [#b1], #vapen: [], #wpnPos: [], #special: [], #ammunition: []], #inventory: [], #money: 50, #space: 100, #spaceleft: 10, #maxSpeed: 40, #pansar: 50, #info1: 1062]";
+// The retired bot worker's fields, as a deployed bots.json still has them.
+const OLD_FIELDS = { address: "10.0.0.0", tokenSha256: "ab".repeat(32) };
 
 /** A throwaway store, and its cleanup. */
 function tempStore() {
@@ -135,35 +139,30 @@ async function unitChecks() {
     done();
   });
 
-  await step("config: each bot gets its tier's robot, ranked, with its fixed score and level at every start; invalid entries are refused with their reason", async () => {
+  await step("config: each bot gets its tier's robot, ranked, with its fixed score and level at every start; an older file's token digests and relay addresses load and are ignored; invalid entries are refused with their reason", async () => {
     const { store, done } = tempStore();
-    const tokens = [0, 1, 2, 3, 4].map(newToken);
     const entries = [
-      { login: "ragebot@bot.robotrage", robotName: "RageBot", address: "10.0.0.0", tokenSha256: digest(tokens[0]) },
-      { login: "sparebot@bot.robotrage", robotName: "SpareBot", address: "10.0.1.0", tier: 3, tokenSha256: digest(tokens[1]) },
-      { login: "otherbot@bot.robotrage", robotName: "OtherBot", address: "10.0.2.0", tier: 3, tokenSha256: digest(tokens[2]) },
-      { login: "fourbot@bot.robotrage", robotName: "FourBot", address: "10.0.3.0", tier: 4, tokenSha256: digest(tokens[3]) },
-      { login: "shinybot@bot.robotrage", robotName: "ShinyBot", address: "10.0.4.0", tier: 4, premium: true, tokenSha256: digest(tokens[4]) },
+      { login: "ragebot@bot.robotrage", robotName: "RageBot", ...OLD_FIELDS },
+      { login: "sparebot@bot.robotrage", robotName: "SpareBot", tier: 3 },
+      { login: "otherbot@bot.robotrage", robotName: "OtherBot", tier: 3, address: "anything", tokenSha256: "" },
+      { login: "fourbot@bot.robotrage", robotName: "FourBot", tier: 4 },
+      { login: "shinybot@bot.robotrage", robotName: "ShinyBot", tier: 4, premium: true },
     ];
     let identities = new BotIdentities(store, entries);
-    assert.equal(identities.enabled, true);
-    assert.equal(new BotIdentities(store, []).enabled, false, "no entries: no bot endpoint");
     const robot = (name) => store.robotByName(name);
     assert.equal(robot("RageBot").score, tierBot(0).score, "no tier: tier 0");
     assert.equal(robot("SpareBot").score, tierBot(3, 0).score);
     assert.equal(robot("OtherBot").score, tierBot(3, 1).score, "a tier's second bot: its variant 1");
     assert.equal(robot("OtherBot").propertyList, tierBot(3, 1).propertyList);
-    const session = identities.exchange(`Bearer ${tokens[2]}`, "1.2.3.4");
-    assert.equal(session.status, 200);
-    assert.deepEqual(Object.keys(session.body).sort(), ["address", "expires", "level", "robot", "sid", "tier"]);
-    assert.deepEqual(Object.keys(session.body.robot).sort(), ["propertyList", "robotid", "robotname", "score"]);
-    assert.deepEqual([session.body.tier, session.body.level, session.body.robot.score, session.body.address], [3, tierBot(3, 1).level, tierBot(3, 1).score, "10.0.2.0"]);
-    assert.match(session.body.sid, /^[0-9a-f]{64}$/, "a bot session is 32 random bytes");
-    for (let i = 0; i < 40; i++) assert.equal(identities.exchange(`Bearer ${tokens[0]}`, "1.2.3.4").status, 200, "no limit on valid tokens");
-    for (const auth of [`Bearer ${newToken()}`, `Bearer ${tokens[0].toUpperCase()}`, "Basic x", undefined]) assert.equal(identities.exchange(auth, "1.2.3.4").status, 401, String(auth));
     assert.equal(robot("ShinyBot").propertyList, PREMIUM[4][0].propertyList);
     assert.equal(robot("FourBot").propertyList, TIERS[4][0].propertyList);
-    assert.equal(identities.exchange(`Bearer ${tokens[4]}`, "1.2.3.4").body.level, PREMIUM[4][0].level);
+    assert.deepEqual(identities.names(), ["RageBot", "SpareBot", "OtherBot", "FourBot", "ShinyBot"]);
+    const levels = [tierBot(0).level, tierBot(3, 0).level, tierBot(3, 1).level, tierBot(4, 0).level, PREMIUM[4][0].level];
+    assert.deepEqual(identities.list(), identities.names().map((name, i) => ({ robotid: robot(name).robotid, robotname: name, level: levels[i] })));
+    assert.deepEqual(identities.nicks(), ["_R0RageBot0000", "_R3SpareBot0000", "_R3OtherBot0000", "_R4FourBot0000", "_R4ShinyBot0000"]);
+    // A score changed while running (a moderator's reset): the nick follows at once.
+    robot("SpareBot").score = 0;
+    assert.equal(identities.nicks()[1], "_R0SpareBot0000");
     // A score moved, a preset somehow set, a tier changed: all set again at the next start.
     robot("RageBot").score = 999;
     robot("RageBot").preset = "500";
@@ -172,6 +171,8 @@ async function unitChecks() {
     assert.equal(robot("RageBot").score, tierBot(1).score);
     assert.equal(robot("RageBot").propertyList, TIERS[1][0].propertyList);
     assert.equal(robot("RageBot").preset, undefined, "a bot's robot is ranked");
+    assert.deepEqual(identities.nicks().slice(0, 2), ["_R1RageBot0000", "_R3SpareBot0000"]);
+    assert.equal(identities.list()[0].level, tierBot(1).level);
     const refused = (list, reason) => assert.throws(() => new BotIdentities(store, list), reason, String(reason));
     refused({}, /must contain an array/);
     for (const tier of ["3", 6, -1, 1.5, null]) refused([{ ...entries[0], tier }], /tier must be/);
@@ -179,21 +180,30 @@ async function unitChecks() {
     for (const premium of ["true", 1, null]) refused([{ ...entries[4], premium }], /premium must be/);
     refused([{ ...entries[1], premium: true }], /no premium bot in tier 3/);
     refused([{ ...entries[0], login: "ragebot@example.com" }], /invalid bot login/);
+    refused([{ ...entries[0], login: " ragebot@bot.robotrage" }], /invalid login/);
     refused([{ ...entries[0], robotName: "Rage_Bot" }], /round-trip/);
-    for (const address of ["10.0.0.1", "10.0.256.0", "10.1.0.0", "10.0.01.0"]) refused([{ ...entries[0], address }], /invalid relay address/);
-    refused([{ ...entries[0], tokenSha256: "abc" }], /invalid tokenSha256/);
-    refused([{ ...entries[0], tokenSha256: ` ${entries[0].tokenSha256}` }], /invalid tokenSha256/);
-    refused([entries[0], { ...entries[1], address: entries[0].address }], /entry 2: duplicate address/);
-    refused([entries[0], { ...entries[1], robotName: "RAGEBOT" }], /duplicate robotName/);
-    refused([entries[0], { ...entries[1], tokenSha256: entries[0].tokenSha256 }], /duplicate tokenSha256/);
-    assert.ok(new BotIdentities(store, [{ ...entries[1], premium: false }]));
+    refused([entries[0], { ...entries[1], robotName: "RAGEBOT" }], /entry 2: duplicate robotName/);
+    refused([entries[0], { ...entries[1], login: "RageBot@bot.robotrage" }], /entry 2: duplicate login/);
+    // Two entries with the old worker's same address or digest: nothing to clash any more.
+    assert.ok(new BotIdentities(store, [entries[0], { ...entries[1], ...OLD_FIELDS }]));
     done();
   });
 
-  await step("config clashes: a bot whose robot name (any case or spacing) or login a player has, or whose account owns another robot, stops the server with the reason, the store untouched; a retired bot stays a bot, its name reserved, unlisted", async () => {
+  await step("nicks: a bot's lobby nick is the game's (_R, rank digit, odd characters as _<hex>, ipcode 0000), and reads back as its name", async () => {
+    for (const [name, nick] of [["RageBot", "_R0RageBot0000"], ["Bolt Mk 2", "_R0Bolt_20Mk_2020000"], ["9lives", "_R0_39lives0000"], ["Zé{x}", "_R0Z_E9_7Bx_7D0000"], ["a@b<c>", "_R0a_40b_3Cc_3E0000"]]) {
+      assert.equal(lobbyNick(name, 0, "0000"), nick, name);
+      assert.equal(robotNameOfNick(nick), name, nick);
+    }
+    const { store, done } = tempStore();
+    const bots = new BotIdentities(store, [{ login: "boltmk2@bot.robotrage", robotName: "Bolt Mk 2", tier: 5 }]);
+    assert.deepEqual(bots.nicks(), ["_R5Bolt_20Mk_2020000"]);
+    done();
+  });
+
+  await step("config clashes: a bot whose robot name (any case or spacing) or login a player has, or whose account owns another robot, stops the server with the reason, the store untouched; a retired bot stays a bot, its name reserved, out of getbots and the lobby", async () => {
     const { store, done } = tempStore();
     const call = (bots, fields) => createApi(store, () => {}, { bot: bots })(fields, { address: "127.0.0.1" });
-    const entry = { login: "steelmarrow@bot.robotrage", robotName: "Steelmarrow", address: "10.0.10.0", tier: 5, tokenSha256: digest(newToken()) };
+    const entry = { login: "steelmarrow@bot.robotrage", robotName: "Steelmarrow", tier: 5 };
     const player = store.createMember("pro@test", "pw");
     const taken = store.createRobot(player.id, " steelMARROW");
     const before = JSON.stringify(store.db);
@@ -205,11 +215,12 @@ async function unitChecks() {
     new BotIdentities(store, [entry]);
     const steel = store.robotByName("Steelmarrow");
     assert.throws(() => new BotIdentities(store, [{ ...entry, robotName: "Steelmarrow2" }]), /: the bot account owns another robot$/);
-    // Its entry removed: still a bot (practice, off the highscore, #aibot), its name reserved, no session, not in getbots.
+    // Its entry removed: still a bot (practice, off the highscore, #aibot), its name reserved, not in getbots or the lobby.
     const retired = new BotIdentities(store, []);
-    assert.deepEqual([retired.enabled, retired.isBot(steel.robotid), retired.protectedName("steelmarrow ")], [false, true, true]);
-    assert.equal(retired.refused("Steelmarrow", player, "10.55.1.1"), "Bot session required");
-    assert.equal(call(retired, { action: "getbots" }), "[#err: 0, #names: []]");
+    assert.deepEqual([retired.isBot(steel.robotid), retired.protectedName("steelmarrow "), retired.nicks()], [true, true, []]);
+    assert.equal(retired.refused("Steelmarrow", player), "Reserved bot name");
+    assert.equal(retired.refused("Pro", player), undefined);
+    assert.equal(call(retired, { action: "getbots" }), "[#err: 0, #names: [], #bots: []]");
     assert.match(call(retired, { action: "getrobotall", robotid: steel.robotid }), /#aibot: 1, #botcredits: 50\]$/);
     done();
   });
@@ -227,16 +238,16 @@ async function unitChecks() {
     }
     assert.equal(store.allRobots().length, 1);
     assert.equal(prop(create("RageBot2"), "err"), "0", "a name that only starts like one");
-    new BotIdentities(store, [{ login: "sparebot@bot.robotrage", robotName: "SpareBot", address: "10.0.1.0", tokenSha256: digest(newToken()) }]);
+    new BotIdentities(store, [{ login: "sparebot@bot.robotrage", robotName: "SpareBot" }]);
     assert.equal(create(" sparebot "), taken, "a configured name outside the list");
     done();
   });
 
-  await step("provisioning: fourteen bots in bots.json (digests only) and the tokens file; nothing printed or overwritten", async () => {
+  await step("provisioning: fourteen bots in bots.json (logins, names, tiers; no tokens or addresses), loadable; nothing overwritten without --force", async () => {
     const dir = mkdtempSync(join(tmpdir(), "robotrage-bots-"));
-    const [configPath, tokensPath] = [join(dir, "game", "bots.json"), join(dir, "worker", "tokens")];
+    const configPath = join(dir, "game", "bots.json");
     const run = async (...extra) => {
-      const child = spawn(process.execPath, [join(ROOT, "scripts/provision-bots.mjs"), "--config", configPath, "--tokens", tokensPath, ...extra], { stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(process.execPath, [join(ROOT, "scripts/provision-bots.mjs"), "--config", configPath, ...extra], { stdio: ["ignore", "pipe", "pipe"] });
       let out = "";
       child.stdout.on("data", (d) => (out += d));
       child.stderr.on("data", (d) => (out += d));
@@ -245,243 +256,301 @@ async function unitChecks() {
     };
     const first = await run();
     assert.equal(first.code, 0, first.out);
-    assert.match(first.out, /^14 bots: /);
+    assert.match(first.out, /^14 bots in /);
     const entries = JSON.parse(readFileSync(configPath, "utf8"));
-    const lines = readFileSync(tokensPath, "utf8").trim().split("\n");
-    assert.equal(entries.length, 14);
     assert.deepEqual(entries.map((e) => e.robotName), RESERVED, "the provisioned names are the reserved ones");
     assert.deepEqual(entries.map((e) => `${e.tier}${e.premium ? "p" : ""}`), ["0", "0", "1", "1", "2", "2", "3", "3", "4", "4", "5", "5", "4p", "5p"]);
-    assert.deepEqual(entries.slice(12).map((e) => [e.robotName, e.address, e.premium]), [["Gaussfang", "10.0.12.0", true], ["Arcblight", "10.0.13.0", true]]);
-    assert.deepEqual(entries[0], { login: "ragebot@bot.robotrage", robotName: "RageBot", address: "10.0.0.0", tier: 0, tokenSha256: digest(lines[0]) });
-    assert.deepEqual(entries.map((e) => e.tokenSha256), lines.map(digest));
-    const configText = readFileSync(configPath, "utf8");
-    assert.ok(lines.every((t) => /^[0-9a-f]{64}$/.test(t) && !configText.includes(t) && !first.out.includes(t)), "no token in bots.json or the output");
+    assert.deepEqual(entries[0], { login: "ragebot@bot.robotrage", robotName: "RageBot", tier: 0 });
+    assert.deepEqual(entries[13], { login: "arcblight@bot.robotrage", robotName: "Arcblight", tier: 5, premium: true });
     const again = await run();
     assert.equal(again.code, 1, "an existing file is kept");
     assert.match(again.out, /refusing to overwrite/);
-    assert.deepEqual(readFileSync(tokensPath, "utf8").trim().split("\n"), lines);
     const forced = await run("--force");
     assert.equal(forced.code, 0, forced.out);
-    assert.notDeepEqual(readFileSync(tokensPath, "utf8").trim().split("\n"), lines, "--force: new tokens");
     const store = new Store(join(dir, "db.json"));
-    new BotIdentities(store, JSON.parse(readFileSync(configPath, "utf8")));
+    const bots = new BotIdentities(store, JSON.parse(readFileSync(configPath, "utf8")));
     assert.equal(store.robotByName("Arcblight").propertyList, PREMIUM[5][0].propertyList);
-    assert.deepEqual([statSync(configPath).mode & 0o777, statSync(tokensPath).mode & 0o777], [0o444, 0o400]);
+    assert.equal(bots.nicks().length, 14);
+    assert.equal(statSync(configPath).mode & 0o777, 0o444);
     clearTimeout(store.saveTimer);
     rmSync(dir, { recursive: true, force: true });
   });
 
-  /** A store with one bot (its real bot session) and a player, behind createApi. */
-  function botWorld({ tier = 0, playerScore, preset, limits = {} } = {}) {
+  /**
+   * A store with bots (RageBot in `tier`, then `extraBots`) and a player ("Human"), behind
+   * createApi. The player's tab plays the bot: `start` reports the match with the bot as
+   * #server and the player's robot as #client, `report` a round from the player's side.
+   */
+  function botWorld({ tier = 0, playerScore, preset, limits = {}, extraBots = [] } = {}) {
     const t = tempStore();
-    const token = newToken();
-    const bots = new BotIdentities(t.store, [{ login: "ragebot@bot.robotrage", robotName: "RageBot", address: "10.0.0.0", tier, tokenSha256: digest(token) }]);
+    const bots = new BotIdentities(t.store, [{ login: "ragebot@bot.robotrage", robotName: "RageBot", tier }, ...extraBots]);
     const logs = [];
-    const api = createApi(t.store, (...a) => logs.push(a.join(" ")), { limits: loadLimits({ REPORT_WINDOW_SEC: "1", WALKOVER_SEC: "1", ...limits }), bot: bots });
+    const api = createApi(t.store, (...a) => logs.push(a.join(" ")), { limits: loadLimits({ REPORT_WINDOW_SEC: "1", WALKOVER_SEC: "1", API_PER_MIN: "0", ACCOUNTS_PER_DAY: "0", ...limits }), bot: bots });
     const call = (fields) => api(fields, { address: "127.0.0.1" });
-    const botSession = bots.exchange(`Bearer ${token}`, "127.0.0.1").body;
-    const botId = botSession.robot.robotid;
-    const sid = prop(call({ action: "createmember", membername: "human@test", password: "pw" }), "sid");
-    const id = Number(prop(call({ action: "createrobot", sessionid: sid, robotname: "Human", ...(preset && { preset }) }), "robotid"));
-    if (!preset) call({ action: "setrobot", sessionid: sid, robotid: id, proplist: STARTING, economy: 1 });
-    const human = t.store.robot(id);
-    if (playerScore !== undefined) human.score = playerScore;
-    const bot = t.store.robot(botId);
-    const start = (over = {}) => call({ action: "setrwgames", sessionid: botSession.sid, gamegescription: toLingo({ server: botId, client: id, servername: "RageBot", clientname: "Human", serverip: "RageBot" }), ...over });
-    const botReport = (winner) => call({ action: "setrobotscore", sessionid: botSession.sid, robotid: botId, user1id: botId, user2id: id, winner });
-    const report = (winner) => call({ action: "setrobotscore", sessionid: sid, robotid: id, user1id: id, user2id: botId, winner });
+    const botId = t.store.robotByName("RageBot").robotid;
+    /** A new account and its robot (saved once, so it has money), or another robot for an account (`sid`). */
+    const player = (login, robotname, { sid, preset, score } = {}) => {
+      sid ??= prop(call({ action: "createmember", membername: login, password: "pw" }), "sid");
+      const id = Number(prop(call({ action: "createrobot", sessionid: sid, robotname, ...(preset && { preset }) }), "robotid"));
+      if (!preset) call({ action: "setrobot", sessionid: sid, robotid: id, proplist: STARTING, economy: 1 });
+      const robot = t.store.robot(id);
+      if (score !== undefined) robot.score = score;
+      return { sid, id, robot };
+    };
+    const p = player("human@test", "Human", { preset, score: playerScore });
+    const start = ({ sid = p.sid, server = botId, client = p.id } = {}) =>
+      call({ action: "setrwgames", sessionid: sid, gamegescription: toLingo({ server, client, servername: "RageBot", clientname: "Human", serverip: "RageBot" }) });
+    const report = (winner, { sid = p.sid, own = p.id, opponent = botId, robotid = own } = {}) =>
+      call({ action: "setrobotscore", sessionid: sid, robotid, user1id: own, user2id: opponent, winner });
+    const moneyOf = (id = p.id, sid = p.sid) => Number(prop(call({ action: "getrobot", sessionid: sid, robotid: id }), "money"));
     const match = () => Object.values(t.store.db.matches).at(-1);
-    return { ...t, api, call, logs, bots, botSession, botId, bot, sid, id, human, start, botReport, report, match };
+    return { ...t, api, call, logs, bots, botId, bot: t.store.robot(botId), player, sid: p.sid, id: p.id, human: p.robot, start, report, moneyOf, match };
   }
 
-  await step("results: an unranked robot's bot match, a ranked robot's with a bot in another ranking band, and any with BOT_CREDITS_PER_DAY=0, is practice, a friendly: agreeing, disagreeing and lone reports from either side are answered and ignored; no score, stats, prize or void; bots aren't on the highscore", async () => {
-    // An unranked robot (a preset), a ranked player above and below the bot's band, and one in its band with no bot credits.
+  await step("bot matches: an unranked robot's, a ranked robot's with a bot in another ranking band, and any with BOT_CREDITS_PER_DAY=0, are practice, friendlies: the player's reports are answered and ignored; no score, stats or prize; bots aren't on the highscore", async () => {
     const cases = [["unranked robot", { preset: "500" }], ["band above", { playerScore: 600 }], ["band below", { tier: 1, playerScore: 100 }], ["no bot credits, same band", { playerScore: 200, limits: { BOT_CREDITS_PER_DAY: "0" } }]];
-    await Promise.all(cases.map(async ([label, options]) => {
+    for (const [label, options] of cases) {
       const w = botWorld(options);
       const score = w.human.score ?? 0;
-      const money = Number(prop(w.call({ action: "getrobot", sessionid: w.sid, robotid: w.id }), "money"));
-      if (options.preset) assert.equal(prop(w.call({ action: "getrobotall", robotid: w.id }), "preset"), "500", "the bot reads the challenger's #preset");
+      const money = w.moneyOf();
       assert.equal(prop(w.call({ action: "getrobotall", robotid: w.botId }), "preset"), "", "a bot's robot is ranked");
       assert.equal(prop(w.start(), "err"), "0");
       const m = w.match();
-      assert.deepEqual([m.unranked, m.friendly, m.bot, m.botCredits, m.samePreset], [true, true, true, undefined, undefined], label);
+      assert.deepEqual([m.host, m.guest, m.unranked, m.friendly, m.bot, m.botCredits, m.samePreset], [w.botId, w.id, true, true, true, undefined, undefined], label);
       assert.ok(w.logs.some((l) => l.includes(label.startsWith("band") ? "(a bot: practice, another ranking band)" : "(a bot: practice)")), label);
-      // Agreeing reports for each side and a tie, then disagreeing ones, then a lone claim.
-      for (const winner of [w.id, w.botId, 0]) {
-        assert.equal(prop(w.botReport(winner), "err"), "0");
-        assert.equal(prop(w.report(winner), "err"), "0");
-      }
-      w.botReport(w.botId);
-      w.report(w.id);
-      w.botReport(w.botId);
-      assert.ok(w.logs.filter((l) => l.includes("result ignored: a friendly with a bot")).length >= 9, label);
-      await sleep(1200);
-      w.api.playerLeft("Human", "RageBot");
-      await sleep(1400);
+      for (const winner of [w.id, w.id, w.id, w.botId, 0]) assert.equal(prop(w.report(winner), "err"), "0");
+      assert.equal(w.logs.filter((l) => l.includes("result ignored: a friendly with a bot")).length, 5, label);
       assert.deepEqual([m.rounds, m.voids, Object.keys(m.pending).length], [0, undefined, 0], label);
       assert.deepEqual([w.human.stats ?? null, w.bot.stats ?? null, w.human.score ?? 0, w.bot.score], [null, null, score, tierBot(options.tier ?? 0).score], label);
-      assert.equal(w.store.db.records?.[w.human.memberId], undefined, `${label}: no void counts`);
-      const loaded = w.call({ action: "getrobot", sessionid: w.sid, robotid: w.id });
-      assert.equal(Number(prop(loaded, "money")), money, `${label}: no prize`);
-      // The highscore: never the bot, though its score is above every player's here.
+      assert.equal(w.moneyOf(), money, `${label}: no prize`);
       if (!options.preset) {
         const hiscore = w.call({ action: "gethiscore", sessionid: w.sid });
         assert.ok(hiscore.includes('"Human"') && !hiscore.includes("RageBot"), hiscore);
       }
       w.done();
-    }));
+    }
   });
 
-  await step("results: a ranked robot's match with a bot in its own ranking band pays credits only: rounds count when the player and the bot agree, 10 per round won if won >= lost; no score, stats or void counts; disagreeing and lone reports count nothing, against nobody", async () => {
-    const cases = [["band 0", { playerScore: 200 }], ["band 2", { tier: 2, playerScore: 600 }]];
-    await Promise.all(cases.map(async ([label, options]) => {
+  await step("bot matches: a ranked robot's with a bot in its own band pays credits only, each of the player's reports counting at once (a walkover claim too), first to three; 10 a round won if won >= lost; no score, stats, records or voids for anyone", async () => {
+    for (const [label, options] of [["band 0", { playerScore: 200 }], ["band 2", { tier: 2, playerScore: 600 }]]) {
       const w = botWorld(options);
       const score = w.human.score;
-      const money = Number(prop(w.call({ action: "getrobot", sessionid: w.sid, robotid: w.id }), "money"));
+      const money = w.moneyOf();
       assert.equal(prop(w.start(), "err"), "0");
       const m = w.match();
       assert.deepEqual([m.unranked, m.friendly, m.bot, m.botCredits], [true, undefined, true, true], label);
       assert.ok(w.logs.some((l) => l.includes("(a bot: credits only)")), label);
-      // Agreed: the player, the bot, a tie, the player (either side may report first).
-      for (const [i, winner] of [w.id, w.botId, 0, w.id].entries()) {
-        const [first, second] = i % 2 ? [w.report, w.botReport] : [w.botReport, w.report];
-        assert.equal(prop(first(winner), "err"), "0");
-        assert.equal(prop(second(winner), "err"), "0");
-      }
-      assert.deepEqual([m.rounds, m.tally[w.id], m.tally[w.botId]], [4, { won: 2, lost: 1, draw: 1 }, { won: 1, lost: 2, draw: 1 }], label);
-      // Disagreeing reports, then the player's lone claim and the bot vanishing (a worker
-      // restart): no walkover in a bot match for the player; void, against nobody.
-      w.report(w.id);
-      w.botReport(w.botId);
-      w.report(w.id);
+      assert.equal(prop(w.report(w.id), "err"), "0");
+      assert.deepEqual([m.rounds, Object.keys(m.pending).length], [1, 0], `${label}: counted at once, nothing waits`);
+      assert.ok(w.logs.some((l) => l.includes("result counted") && l.includes("(a bot match: the player's report)")), label);
+      w.report(w.botId);
+      w.report(0);
+      // The relay never sees a tab's match; a claim after a "leave" counts like any report.
       w.api.playerLeft("RageBot", "Human");
-      await sleep(1200);
-      w.call({ action: "getrobot", sessionid: w.sid, robotid: w.id }); // the lone claim expires (settle waits for it)
-      await sleep(1400);
-      assert.equal(m.rounds, 4, label);
-      assert.ok(m.voids?.some((v) => v.kind === "disagreed" && v.blamed.length === 0), label);
-      assert.ok(m.voids?.some((v) => v.kind === "unanswered" && v.blamed.length === 0), label);
-      assert.ok(!w.logs.some((l) => l.includes("walkover")), label);
-      assert.ok(w.logs.some((l) => l.includes("(nobody's: a bot match)")), label);
-      assert.equal(w.store.db.records?.[w.human.memberId]?.disagreed ?? 0, 0, `${label}: no void counts`);
-      // The prize: 2 rounds won, 2 x 10; nothing else changes.
-      const loaded = w.call({ action: "getrobot", sessionid: w.sid, robotid: w.id });
-      assert.equal(Number(prop(loaded, "money")), money + 20, `${label}: the prize`);
+      w.report(w.id);
+      assert.deepEqual([m.rounds, m.closed, m.tally[w.id]], [4, undefined, { won: 2, lost: 1, draw: 1 }], label);
+      w.report(w.id);
+      assert.deepEqual([m.rounds, m.closed, m.tally[w.id], m.tally[w.botId]], [5, true, { won: 3, lost: 1, draw: 1 }, { won: 1, lost: 3, draw: 1 }], `${label}: first to three`);
+      // Rounds past the end find no match.
+      for (const winner of [w.id, w.id, w.id]) w.report(winner);
+      assert.equal(m.rounds, 5);
+      assert.ok(w.logs.some((l) => l.includes("result ignored: no started match")), label);
+      await sleep(1100);
+      w.api.playerLeft("Human", "RageBot");
+      assert.equal(w.moneyOf(), money + 30, `${label}: 3 rounds won, 30`);
+      assert.equal(w.moneyOf(), money + 30, `${label}: paid once`);
+      assert.deepEqual([m.voids, w.store.db.records?.[w.human.memberId], w.store.db.records?.[w.bot.memberId]], [undefined, undefined, undefined], `${label}: no voids or records`);
       assert.deepEqual([w.human.stats ?? null, w.bot.stats ?? null, w.human.score, w.bot.score], [null, null, score, tierBot(options.tier ?? 0).score], label);
       assert.ok(!w.call({ action: "gethiscore", sessionid: w.sid }).includes("RageBot"));
+      assert.equal(w.store.db.botCredits[w.human.memberId].paid, 30);
+      assert.equal(w.store.db.botCredits[w.bot.memberId], undefined, "the bot's side never earns");
       w.done();
-    }));
+    }
   });
 
-  await step("results: a player who quits a bot match loses the round (the bot's walkover), which can only lower the prize", async () => {
-    const w = botWorld({ playerScore: 0 });
-    const money = Number(prop(w.call({ action: "getrobot", sessionid: w.sid, robotid: w.id }), "money"));
+  await step("bot credits stop at BOT_CREDITS_PER_DAY an account however they're played: lost matches pay nothing; parallel matches against two bots with two robots, and many short matches, share one cap; the last prize is cut to what's left; another account has its own; the next UTC day starts again", async () => {
+    const w = botWorld({ playerScore: 0, limits: { BOT_CREDITS_PER_DAY: "50" }, extraBots: [{ login: "tinkerdent@bot.robotrage", robotName: "Tinkerdent", tier: 0 }] });
+    const tinker = w.store.robotByName("Tinkerdent").robotid;
+    const second = w.player(null, "Humantwo", { sid: w.sid, score: 0 });
+    const start = [w.moneyOf(w.id), w.moneyOf(second.id)];
+    const paid = () => w.moneyOf(w.id) - start[0] + w.moneyOf(second.id) - start[1];
+    // Lost matches: 0-3 and 2-3.
+    w.start();
+    for (const winner of [w.botId, w.botId, w.botId]) w.report(winner);
+    w.start();
+    for (const winner of [w.id, w.botId, w.id, w.botId, w.botId]) w.report(winner);
+    assert.ok(w.match().closed);
+    assert.equal(paid(), 0, "lost matches pay nothing");
+    // Three matches at once: both robots, both bots, every report interleaved.
+    w.start({ server: w.botId, client: w.id });
+    w.start({ server: tinker, client: w.id });
+    w.start({ server: w.botId, client: second.id });
+    for (let i = 0; i < 3; i++) {
+      w.report(w.id, { opponent: w.botId });
+      w.report(w.id, { opponent: tinker });
+      w.report(second.id, { own: second.id, opponent: w.botId });
+    }
+    const matches = Object.values(w.store.db.matches).slice(-3);
+    assert.deepEqual(matches.map((m) => [m.rounds, m.closed]), [[3, true], [3, true], [3, true]], "three matches won 3-0");
+    assert.equal(paid(), 50, "90 won, 50 paid");
+    assert.ok(w.logs.some((l) => l.includes("bot credits limited")));
+    assert.equal(w.store.db.botCredits[w.human.memberId].paid, 50);
+    // Many short matches: one round each, a new start closing the last.
+    for (let i = 0; i < 4; i++) {
+      w.start({ server: i % 2 ? tinker : w.botId });
+      w.report(w.id, { opponent: i % 2 ? tinker : w.botId });
+    }
+    assert.equal(paid(), 50, "the day's limit reached: nothing more");
+    // Another account plays for its own limit, and pays nothing to the first.
+    const other = w.player("other@test", "Otherguy", { score: 0 });
+    const otherMoney = w.moneyOf(other.id, other.sid);
+    w.start({ sid: other.sid, client: other.id });
+    for (let i = 0; i < 3; i++) w.report(other.id, { sid: other.sid, own: other.id });
+    assert.equal(w.moneyOf(other.id, other.sid), otherMoney + 30);
+    assert.equal(paid(), 50);
+    // The next UTC day: short matches up to the limit again.
+    w.store.db.botCredits[w.human.memberId].day = "2000-01-01";
+    for (let i = 0; i < 7; i++) {
+      w.start();
+      w.report(w.id);
+    }
+    assert.equal(paid(), 100, "seven 1-0 matches: 70 won, 50 paid");
+    assert.equal(w.store.db.botCredits[w.human.memberId].paid, 50);
+    assert.deepEqual([w.human.stats ?? null, second.robot.stats ?? null, w.bot.stats ?? null], [null, null, null]);
+    w.done();
+  });
+
+  await step("bot matches can't be started or reported any other way: no bot as the guest, no two bots, only the session owning the guest; nobody reports as a bot, for another account's robot, for a match it didn't start, or a winner outside the match; a bot account has no session", async () => {
+    const w = botWorld({ playerScore: 0, extraBots: [{ login: "tinkerdent@bot.robotrage", robotName: "Tinkerdent", tier: 0 }] });
+    const tinker = w.store.robotByName("Tinkerdent").robotid;
+    const other = w.player("other@test", "Otherguy", { score: 0 });
+    const second = w.player(null, "Humantwo", { sid: w.sid, score: 0 });
+    const money = [w.moneyOf(), w.moneyOf(other.id, other.sid)];
+    const starts = [
+      ["the bot as the guest", { server: w.id, client: w.botId }],
+      ["two bots", { server: w.botId, client: tinker }],
+      ["no session", { sid: "" }],
+      ["another account's session", { sid: other.sid }],
+      ["the bot's robot as both", { server: w.botId, client: w.botId }],
+    ];
+    for (const [label, over] of starts) assert.equal(prop(w.start(over), "err"), "-1", label);
+    // A player's two own robots never meet, with or without a bot.
+    assert.equal(prop(w.start({ server: w.id, client: second.id }), "err"), "0");
+    assert.equal(Object.keys(w.store.db.matches).length, 0, "no match started");
     w.start();
     const m = w.match();
-    w.botReport(w.id);
-    w.report(w.id);
-    w.botReport(w.botId);
-    w.api.playerLeft("Human", "RageBot");
-    await sleep(1600);
-    assert.deepEqual([m.rounds, m.closed, m.tally[w.id]], [2, true, { won: 1, lost: 1, draw: 0 }]);
-    assert.ok(w.logs.some((l) => l.includes("(walkover: the other side left)")));
-    assert.equal(Number(prop(w.call({ action: "getrobot", sessionid: w.sid, robotid: w.id }), "money")), money + 10, "1-1: 10");
-    w.done();
-  });
-
-  await step("results: bot credits stop at BOT_CREDITS_PER_DAY an account (a second robot shares it), the last prize cut to what's left; a lost match pays nothing; the next UTC day starts again", async () => {
-    const w = botWorld({ playerScore: 0, limits: { BOT_CREDITS_PER_DAY: "50" } });
-    const second = Number(prop(w.call({ action: "createrobot", sessionid: w.sid, robotname: "Humantwo" }), "robotid"));
-    w.call({ action: "setrobot", sessionid: w.sid, robotid: second, proplist: STARTING, economy: 1 });
-    const moneyOf = (id) => Number(prop(w.call({ action: "getrobot", sessionid: w.sid, robotid: id }), "money"));
-    /** A whole match against the bot by `id`, each round's winner in turn, both sides agreeing. */
-    const play = (id, winners) => {
-      w.call({ action: "setrwgames", sessionid: w.botSession.sid, gamegescription: toLingo({ server: w.botId, client: id }) });
-      for (const winner of winners) {
-        w.call({ action: "setrobotscore", sessionid: w.botSession.sid, robotid: w.botId, user1id: w.botId, user2id: id, winner });
-        w.call({ action: "setrobotscore", sessionid: w.sid, robotid: id, user1id: id, user2id: w.botId, winner });
-      }
-      assert.ok(w.match().closed);
-    };
-    const start = [moneyOf(w.id), moneyOf(second)];
-    play(w.id, [w.id, w.id, w.id]);
-    assert.equal(moneyOf(w.id), start[0] + 30, "3-0: 30");
-    play(w.id, [w.botId, w.botId, w.botId]);
-    assert.equal(moneyOf(w.id), start[0] + 30, "0-3: nothing");
-    play(second, [w.botId, second, w.botId, second, second]);
-    assert.equal(moneyOf(second), start[1] + 20, "the second robot: 3-2, 30 cut to the 20 left");
-    assert.ok(w.logs.some((l) => l.includes("bot credits limited") && l.includes("20 of 30")));
-    play(w.id, [w.id, w.id, w.id]);
-    assert.equal(moneyOf(w.id), start[0] + 30, "the day's limit reached: nothing");
-    assert.equal(w.store.db.botCredits[w.human.memberId].paid, 50);
-    // The next UTC day.
-    w.store.db.botCredits[w.human.memberId].day = "2000-01-01";
-    play(w.id, [w.id, w.id, w.id]);
-    assert.equal(moneyOf(w.id), start[0] + 60, "a new day: 30 again");
-    assert.equal(w.store.db.botCredits[w.human.memberId].paid, 30);
-    w.done();
-  });
-
-  await step("bot sessions: only the playing actions; a bot's match starts only with its own session; its paint map can't be overwritten", async () => {
-    const w = botWorld({ playerScore: 0 });
-    const asBot = (fields) => w.call({ sessionid: w.botSession.sid, ...fields });
-    for (const action of ["getmyrobots", "getrobot", "getrobotmap", "createrobot", "deleterobot", "setrobot", "setrobotmap", "setrobotmapNew", "gethiscore", "reportabuse", "PingPayMember"]) {
-      assert.equal(prop(asBot({ action, robotid: w.botId, robotname: "RageBot", proplist: STARTING }), "err"), "-1", action);
-    }
-    assert.ok(w.logs.some((l) => l.includes("main.asp getmyrobots refused: a bot session")));
-    assert.equal(prop(asBot({ action: "getrobotall", robotid: w.id }), "err"), "0");
-    assert.equal(prop(asBot({ action: "getbots" }), "err"), "0");
-    const description = (server, client) => toLingo({ server, client });
-    // A player's session, no session, or the bot's session for a match it doesn't host: refused.
-    assert.equal(prop(w.call({ action: "setrwgames", sessionid: w.sid, gamegescription: description(w.botId, w.id) }), "err"), "-1");
-    assert.equal(prop(w.call({ action: "setrwgames", gamegescription: description(w.botId, w.id) }), "err"), "-1");
-    assert.equal(prop(asBot({ action: "setrwgames", gamegescription: description(w.id, w.botId) }), "err"), "-1");
-    assert.equal(Object.keys(w.store.db.matches).length, 0);
-    // A player can't log in as a bot, nor register in its namespace.
+    const reports = [
+      ["as the bot's robot", w.botId, { own: w.botId, opponent: w.id }],
+      ["the bot's robot as user1id", w.botId, { own: w.botId, opponent: w.id, robotid: w.id }],
+      ["another account's robot", w.id, { sid: other.sid }],
+      ["a winner outside the match", other.id, {}],
+      ["no session", w.id, { sid: "" }],
+    ];
+    for (const [label, winner, over] of reports) assert.notEqual(prop(w.report(winner, over), "err"), "0", label);
+    // Another account's own robot against the same bot: it started no match.
+    assert.equal(prop(w.report(other.id, { sid: other.sid, own: other.id }), "err"), "0");
+    // The same robot against the other bot: no match either.
+    w.report(w.id, { opponent: tinker });
+    assert.equal(m.rounds, 0);
+    assert.equal(Object.keys(w.store.db.matches).length, 1);
+    // A bot account's session left in the database (the retired worker's): ended, refused everywhere.
+    const botMember = w.store.memberById(w.bot.memberId);
+    w.store.db.sessions.leftover = { memberId: botMember.id, name: botMember.name, created: Date.now(), last: Date.now() };
+    assert.equal(prop(w.report(w.botId, { sid: "leftover", own: w.botId, opponent: w.id }), "err"), "18");
+    assert.equal(w.store.db.sessions.leftover, undefined, "the session ended");
+    w.store.db.sessions.leftover = { memberId: botMember.id, name: botMember.name, created: Date.now(), last: Date.now() };
+    assert.equal(prop(w.start({ sid: "leftover", server: w.botId, client: w.id }), "err"), "-1");
+    assert.equal(prop(w.call({ action: "getrobot", sessionid: "leftover", robotid: w.botId }), "err"), "18");
+    assert.equal(m.rounds, 0);
+    // A bot can't be logged in to, nor registered in its namespace; its paint map can't be overwritten.
     assert.equal(prop(w.call({ action: "loginmember", membername: "ragebot@bot.robotrage", password: "" }), "err"), "-1");
     assert.equal(prop(w.call({ action: "createmember", membername: "fake@Bot.RobotRage", password: "pw" }), "err"), "-1");
-    // The garage's session-less paint map save, by id and name: never for a bot's robot.
     const map = w.bot.map;
     assert.equal(prop(w.call({ action: "setrobotmap", robotid: w.botId, robotname: "RageBot", map: "x" }), "err"), "-1");
     assert.equal(w.bot.map, map);
+    assert.deepEqual([w.moneyOf(), w.moneyOf(other.id, other.sid)], money, "nobody paid");
     w.done();
   });
 
-  await step("lobby marks: getbots names the bots; getrobotall's #aibot is on a bot's card only", async () => {
-    const w = botWorld();
-    const bots = w.call({ action: "getbots" });
-    assert.equal(bots, '[#err: 0, #names: ["RageBot"]]');
+  await step("getbots: #names as before, and #bots with each configured bot's robot id, name and driver level; getrobotall's #aibot on a bot's card only", async () => {
+    const w = botWorld({ extraBots: [{ login: "gaussfang@bot.robotrage", robotName: "Gaussfang", tier: 4, premium: true, ...OLD_FIELDS }] });
+    const gauss = w.store.robotByName("Gaussfang").robotid;
+    assert.equal(w.call({ action: "getbots" }), `[#err: 0, #names: ["RageBot", "Gaussfang"], #bots: [[#robotid: ${w.botId}, #robotname: "RageBot", #level: 0.2000], [#robotid: ${gauss}, #robotname: "Gaussfang", #level: 0.8500]]]`);
     assert.match(w.call({ action: "getrobotall", robotid: w.botId }), /#aibot: 1, #botcredits: 50\]$/);
     assert.ok(!w.call({ action: "getrobotall", robotid: w.id }).includes("aibot"));
-    // Without bots, no names.
     const { store, done } = tempStore();
-    assert.equal(createApi(store, () => {}, {})({ action: "getbots" }, { address: "127.0.0.1" }), "[#err: 0, #names: []]");
+    assert.equal(createApi(store, () => {}, {})({ action: "getbots" }, { address: "127.0.0.1" }), "[#err: 0, #names: [], #bots: []]");
     done();
     w.done();
+  });
+
+  await step("lobby (in-process): the bots are in their room's NAMES, the JOIN reply, LIST and ISON without a connection; messages to them go nowhere; nobody takes their nick; a room with only bots in it is dropped", async () => {
+    const nicks = ["_R0RageBot0000", "_R4Gaussfang0000"];
+    const irc = new IrcServer({ log: () => {}, botRoom: "#rw14e", botNicks: () => nicks, limits: loadLimits({ IRC_REGISTER_SEC: "0" }) });
+    const client = (nick, address) => {
+      const lines = [];
+      const session = irc.connect({ send: (l) => lines.push(...l.split("\r\n").filter(Boolean)), close: () => lines.push("CLOSED"), address });
+      session.receive(`NICK ${nick}\r\nUSER Shockplay 0 * ${nick}\r\n`);
+      const take = () => lines.splice(0);
+      take();
+      return { send: (line) => session.receive(`${line}\r\n`), take };
+    };
+    const a = client("_R0Pro9CB2", "10.66.0.1");
+    a.send("LIST #r*");
+    assert.deepEqual(a.take().filter((l) => / 322 /.test(l)), [":robotrage.local 322 _R0Pro9CB2 #rw14e 2 :"], "the bots' room, before anyone is in it");
+    a.send("LIST #rw14e,#rw99");
+    assert.deepEqual(a.take().filter((l) => / 322 /.test(l)), [":robotrage.local 322 _R0Pro9CB2 #rw14e 2 :", ":robotrage.local 322 _R0Pro9CB2 #rw99 0 :"], "asked by name: listed once");
+    a.send("JOIN #RW14E");
+    const joined = a.take();
+    assert.ok(joined.includes(":robotrage.local 353 _R0Pro9CB2 = #RW14E :_R0RageBot0000 _R4Gaussfang0000 _R0Pro9CB2"), joined.join("\n"));
+    a.send("LIST #r*");
+    assert.ok(a.take().includes(":robotrage.local 322 _R0Pro9CB2 #RW14E 3 :"));
+    a.send("ISON _R0RageBot0000 _r4gaussfang0000 _R0Nobody0000");
+    assert.deepEqual(a.take(), [":robotrage.local 303 _R0Pro9CB2 :_R0RageBot0000 _r4gaussfang0000"]);
+    // A private message to a bot: no reply, no 401 (the tab answers for the bot before sending).
+    a.send("PRIVMSG _R0RageBot0000 :SMUS_SendIP 0 1");
+    a.send("PRIVMSG _R0RageBot0000 :Challenge 0 [#id: 1, #server: 0, #ip: 0, #rank: 0]");
+    a.send("PRIVMSG _R0Nobody0000 :x");
+    assert.deepEqual(a.take(), [":robotrage.local 401 _R0Pro9CB2 _R0Nobody0000 :No such nick/channel"]);
+    // Another connection with a bot's nick (index.mjs refuses it earlier; here too) and the bot stays.
+    const b = client("_R0Other9CB2", "0.0.0.0");
+    b.send("NICK _R0RageBot0000");
+    assert.deepEqual(b.take(), [":robotrage.local 433 _R0Other9CB2 _R0RageBot0000 :Nickname is already in use"]);
+    assert.equal(irc.findNick("_R0RageBot0000").bot, true);
+    assert.equal(irc.onlineCount(), 2, "bots aren't users online");
+    a.send("PART #RW14E");
+    assert.equal(irc.channels.size, 0, "a room with only bots left is dropped");
+    a.send("NAMES #rw14e");
+    assert.ok(a.take().includes(":robotrage.local 353 _R0Pro9CB2 = #rw14e :_R0RageBot0000 _R4Gaussfang0000"));
+    a.send("LIST #r*");
+    assert.deepEqual(a.take().filter((l) => / 322 /.test(l)), [":robotrage.local 322 _R0Pro9CB2 #rw14e 2 :"]);
+    // Without bots, the room is like any other.
+    const plain = new IrcServer({ log: () => {}, limits: loadLimits({ IRC_REGISTER_SEC: "0" }) });
+    const lines = [];
+    const session = plain.connect({ send: (l) => lines.push(l), close: () => {}, address: "10.66.0.2" });
+    session.receive("NICK _R0Pro9CB2\r\nUSER x 0 * x\r\nLIST #r*\r\nLIST #rw14e\r\n");
+    assert.deepEqual(lines.filter((l) => / 322 /.test(l)), [":robotrage.local 322 _R0Pro9CB2 #rw14e 0 :\r\n"]);
   });
 }
 
 // ---------------------------------------------------------------- over a real server
 
 async function serverChecks() {
-  console.log("# over a game server (fake bot clients)");
+  console.log("# over a game server (the tab's part played by raw clients)");
   const PORT = 19000 + Math.floor(Math.random() * 900);
   const HTTP = `http://127.0.0.1:${PORT}`;
   const WS = `ws://127.0.0.1:${PORT}`;
-  const ADMIN_TOKEN = "bots-test-token";
   const dataDir = mkdtempSync(join(tmpdir(), "robotrage-bots-"));
   const configPath = join(dataDir, "bots.json");
-  const names = ["RageBot", "SpareBot", "Rivetjaw", "Sprocklet", "Clankhorn", "Gritwhirl", "Boltmauler", "Drillvane", "Torquehound", "Ironquill", "Steelmarrow", "Voltgrave", "Gaussfang", "Arcblight"];
-  const bots = names.map((robotName, i) => ({
-    token: newToken(), login: `${robotName.toLowerCase()}@bot.robotrage`, robotName, address: `10.0.${i}.0`,
-    tier: i < 12 ? Math.floor(i / 2) : i - 8, premium: i >= 12,
+  // The fourteen provisioned bots, written as the deployed bots.json was (with the retired
+  // worker's relay addresses and token digests).
+  const bots = RESERVED.map((robotName, i) => ({
+    login: `${robotName.toLowerCase()}@bot.robotrage`, robotName, tier: i < 12 ? Math.floor(i / 2) : i - 8, ...(i >= 12 && { premium: true }),
+    address: `10.0.${i}.0`, tokenSha256: (i + 10).toString(16).repeat(32),
   }));
-  const [rageBot, spareBot] = bots;
-  const writeConfig = (path = configPath, entries = bots) => {
-    const list = entries.map(({ token, login, robotName, address, tier, premium }) => ({ login, robotName, address, tier, ...(premium && { premium }), tokenSha256: digest(token) }));
-    writeFileSync(path, JSON.stringify(list), { mode: 0o600 });
-  };
+  // A tier's first bot is its variant 0, the second its variant 1; the premium ones apart.
+  const nickOf = (bot, i) => lobbyNick(bot.robotName, rankIndex(tierBot(bot.tier, i < 12 ? i % 2 : 0, i >= 12).score), "0000");
+  const writeConfig = (path = configPath, entries = bots) => writeFileSync(path, JSON.stringify(entries), { mode: 0o600 });
   const children = [];
   const sockets = new Set();
   // `failing`: the server is expected to exit; its stderr goes into the output, not the console.
@@ -489,7 +558,7 @@ async function serverChecks() {
     let output = "";
     const child = spawn(process.execPath, [join(ROOT, "server/index.mjs")], {
       cwd: ROOT,
-      env: { ...process.env, PORT: String(port), DATA_DIR: dir, PUBLIC_DIR: join(dir, "public"), APP_DIR: "", LOG_DIR: "", ICE_SERVERS: "", ADMIN_TOKEN, TRUST_PROXY: "", IRC_REQUIRE_SESSION: "", BOT_CONFIG_FILE: path, BOT_SESSION_MS: "", ...env },
+      env: { ...process.env, PORT: String(port), DATA_DIR: dir, PUBLIC_DIR: join(dir, "public"), APP_DIR: "", LOG_DIR: "", ICE_SERVERS: "", TRUST_PROXY: "", IRC_REQUIRE_SESSION: "", BOT_CONFIG_FILE: path, BOT_ROOM: "", ...env },
       stdio: ["ignore", "pipe", failing ? "pipe" : "inherit"],
     });
     children.push(child);
@@ -521,9 +590,9 @@ async function serverChecks() {
         ws.once("error", reject);
       });
     /** How the server ends a connection that sends `lines`: { error } before the upgrade, else { code, reason, text }. */
-    const refusal = (url, { bearer, lines = [] } = {}) =>
+    const refusal = (url, { lines = [] } = {}) =>
       new Promise((resolve, reject) => {
-        const ws = new WebSocket(url, { headers: bearer ? { Authorization: `Bearer ${bearer}` } : {} });
+        const ws = new WebSocket(url);
         sockets.add(ws);
         let text = "";
         ws.on("open", () => lines.length && ws.send(lines.map((line) => `${line}\n\r`).join("")));
@@ -535,45 +604,9 @@ async function serverChecks() {
         });
         setTimeout(() => reject(new Error(`${url} not refused`)), 3000).unref();
       });
-    // As a bot worker sends its session: in the Authorization header, not the query.
-    const rejectListener = async (name, address, sid, reason, { query = false } = {}) => {
-      const params = new URLSearchParams({ user: name, addr: address, ...(query && { sid }) });
-      const result = await refusal(`${WS}/ws/p2p/listen?${params}`, { bearer: query ? undefined : sid });
-      assert.deepEqual(result.error ?? [result.code, result.reason], typeof reason === "number" ? `Unexpected server response: ${reason}` : [1008, reason], `${name} at ${address}`);
-    };
-    const rejectIrc = async (nick, address, sid, reason, { bearer = sid } = {}) => {
-      const result = await refusal(`${WS}/ws/irc?addr=${address}`, { bearer, lines: [`PASS ${sid}`, `NICK ${nick}`, `USER Shockplay 0 * ${nick}`] });
+    const rejectIrc = async (nick, address, sid, reason, ws = WS) => {
+      const result = await refusal(`${ws}/ws/irc?addr=${address}`, { lines: [`PASS ${sid}`, `NICK ${nick}`, `USER Shockplay 0 * ${nick}`] });
       assert.match(result.text ?? "", new RegExp(`^ERROR :Closing Link: .*\\(${reason}\\)`, "m"), `${nick} at ${address}: ${JSON.stringify(result)}`);
-    };
-    const requestSession = (token, { http = HTTP, method = "POST", body, query = "" } = {}) =>
-      fetch(`${http}/api/bot/session${query}`, { method, body, headers: token === undefined ? {} : { Authorization: `Bearer ${token}` } });
-    const exchange = async (bot, http = HTTP) => {
-      const result = await requestSession(bot.token, { http });
-      assert.equal(result.status, 200);
-      assert.match(result.headers.get("content-type"), /application\/json/);
-      const session = await result.json();
-      assert.equal(session.address, bot.address);
-      assert.equal(session.robot.robotname, bot.robotName);
-      assert.equal(session.tier, bot.tier);
-      return session;
-    };
-    /** A bot's lobby connection, as a worker opens it: the session in the header and as PASS, ipcode 0000. */
-    const botLobby = async (session, ws = WS) => {
-      const nick = `_R${rankIndex(session.robot.score)}${session.robot.robotname}0000`;
-      const irc = await lineClient(await open(`${ws}/ws/irc?addr=${session.address}`, { Authorization: `Bearer ${session.sid}` }));
-      irc.send(`PASS ${session.sid}`);
-      irc.send(`NICK ${nick}`);
-      irc.send(`USER Shockplay 0 * ${nick}`);
-      await irc.expect((w) => w[1] === "376", `${nick}: 376`);
-      return Object.assign(irc, { nick });
-    };
-    const playerLobby = async (nick, addr, sid) => {
-      const irc = await lineClient(await open(`${WS}/ws/irc?addr=${addr}`));
-      irc.send(`PASS ${sid}`);
-      irc.send(`NICK ${nick}`);
-      irc.send(`USER Shockplay 0 * ${nick}`);
-      await irc.expect((w) => w[1] === "376", `${nick}: 376`);
-      return Object.assign(irc, { nick });
     };
     async function lineClient(ws) {
       const lines = [];
@@ -588,177 +621,138 @@ async function serverChecks() {
           }, what, timeout),
       };
     }
-    const relayClient = (ws) => {
-      const frames = [];
-      ws.on("message", (d, isBinary) => isBinary && frames.push(parseEnvelope(Buffer.from(d))));
-      const closed = new Promise((resolve) => ws.once("close", (code, reason) => resolve([code, String(reason)])));
-      return {
-        ws, frames, closed,
-        send: (sender, recipients, subject, contentString = "") => ws.send(buildMessage({ subject, sender, recipients, contentString })),
-        expect: (subject) => waitFor(() => frames.find((f) => f.subject === subject), `relay ${subject}`),
-      };
+    const playerLobby = async (nick, addr, sid, ws = WS) => {
+      const irc = await lineClient(await open(`${ws}/ws/irc?addr=${addr}`));
+      irc.send(`PASS ${sid}`);
+      irc.send(`NICK ${nick}`);
+      irc.send(`USER Shockplay 0 * ${nick}`);
+      await irc.expect((w) => w[1] === "376", `${nick}: 376`);
+      return Object.assign(irc, { nick });
     };
-    const playerAccount = async (login, robotname, { preset, http = HTTP } = {}) => {
+    /** The NAMES reply of a JOIN: the nicks in the room. */
+    const joinRoom = async (irc, room) => {
+      irc.send(`JOIN ${room}`);
+      const names = await irc.expect((w) => w[1] === "353", `353 for ${room}`);
+      return names.slice(5).join(" ").replace(/^:/, "").split(" ").filter(Boolean);
+    };
+    const playerAccount = async (login, robotname, { http = HTTP } = {}) => {
       const sid = prop(await mainAsp({ action: "createmember", membername: login, password: "pw" }, http), "sid");
-      const robotid = Number(prop(await mainAsp({ action: "createrobot", sessionid: sid, robotname, ...(preset && { preset }) }, http), "robotid"));
+      const robotid = Number(prop(await mainAsp({ action: "createrobot", sessionid: sid, robotname }, http), "robotid"));
       assert.ok(sid && robotid, `${robotname} created`);
+      await mainAsp({ action: "setrobot", sessionid: sid, robotid, proplist: STARTING, economy: 1 }, http);
       return { sid, robotid, robotname };
     };
 
-    let pro;
     let game = await startGame("");
-    await step("no BOT_CONFIG_FILE: no bot endpoint (the API's answer to an unknown path), the Authorization header ignored, players as before", async () => {
-      const reply = await requestSession(rageBot.token);
-      assert.equal(reply.status, 200);
-      assert.equal(await reply.text(), "[#err: 0]");
+    await step("no BOT_CONFIG_FILE: no bots in getbots or the lobby; the bots' names still refused to new robots; no bot endpoint", async () => {
+      const reply = await fetch(`${HTTP}/api/bot/session`, { method: "POST", headers: { Authorization: `Bearer ${"ab".repeat(32)}` } });
+      assert.equal(await reply.text(), "[#err: 0]", "the API's answer to an unknown path");
       assert.match(game.output(), /api: unhandled POST bot\/session/);
-      const ws = await open(`${WS}/ws/irc?addr=10.66.0.1`, { Authorization: "Bearer nonsense" });
-      ws.close();
-      pro = await playerAccount("pro@test", "Pro");
-      assert.equal(prop(await mainAsp({ action: "getbots" }), "err"), "0");
-      assert.ok(!(await mainAsp({ action: "getrobotall", robotid: pro.robotid })).includes("aibot"));
+      assert.equal(await mainAsp({ action: "getbots" }), "[#err: 0, #names: [], #bots: []]");
+      const pro = await playerAccount("pro@test", "Pro");
       assert.equal(prop(await mainAsp({ action: "createrobot", sessionid: pro.sid, robotname: " rageBOT " }), "err"), "-104", "a bot's name, without bots");
+      const irc = await playerLobby("_R0Pro9CB2", "10.66.0.1", pro.sid);
+      assert.deepEqual(await joinRoom(irc, "#rw14e"), ["_R0Pro9CB2"]);
+      irc.ws.close();
     });
     await stop(game);
     writeConfig();
     game = await startGame(configPath);
 
-    let original;
-    let second;
-    await step("session endpoint: POST with a Bearer token and an empty body only; missing, wrong and malformed tokens denied; two credentials bind to different robots and addresses", async () => {
-      assert.equal((await requestSession()).status, 401);
-      assert.equal((await requestSession(newToken())).status, 401);
-      assert.equal((await requestSession(rageBot.token.toUpperCase())).status, 401);
-      assert.deepEqual(await (await requestSession(newToken())).json(), { error: "Session refused" });
-      assert.equal((await requestSession(rageBot.token, { method: "GET" })).status, 405);
-      assert.equal((await requestSession(rageBot.token, { body: "x=1" })).status, 400);
-      // An empty body sent chunked, as the Cloudflare tunnel forwards one: taken.
-      const chunked = await fetch(`${HTTP}/api/bot/session`, { method: "POST", headers: { Authorization: `Bearer ${spareBot.token}` }, body: new ReadableStream({ start: (c) => c.close() }), duplex: "half" });
-      assert.equal(chunked.status, 200);
-      assert.equal((await requestSession(rageBot.token, { query: "?a=1" })).status, 400);
-      original = await exchange(rageBot);
-      second = await exchange(spareBot);
-      assert.notEqual(original.robot.robotid, second.robot.robotid);
-      assert.ok(original.expires - Date.now() > 5 * 60 * 60_000 && original.expires - Date.now() <= 6 * 60 * 60_000, "a bot session lasts 6 hours");
-      assert.equal(original.level, tierBot(0).level);
+    let pro;
+    await step("the bots in the lobby: all fourteen in #rw14e from the start (LIST, the JOIN reply, NAMES, ISON) by the worker's nicks, with no connection; messages to them go nowhere; other rooms have none", async () => {
+      pro = await playerAccount("pro2@test", "Protwo");
+      const nicks = bots.map(nickOf);
+      assert.deepEqual(nicks.slice(0, 3), ["_R0RageBot0000", "_R0Tinkerdent0000", "_R1Rivetjaw0000"]);
+      assert.deepEqual(nicks.slice(-2), ["_R4Gaussfang0000", "_R5Arcblight0000"]);
+      const irc = await playerLobby("_R0Protwo9CB2", "10.66.1.1", pro.sid);
+      irc.send("LIST #r*");
+      assert.deepEqual(await irc.expect((w) => w[1] === "322", "322"), [":robotrage.local", "322", "_R0Protwo9CB2", "#rw14e", "14", ":"]);
+      assert.deepEqual(await joinRoom(irc, "#rw14e"), [...nicks, "_R0Protwo9CB2"]);
+      const other = await playerAccount("other@test", "Other");
+      const irc2 = await playerLobby("_R0Other9CB2", "10.66.1.2", other.sid);
+      assert.deepEqual(await joinRoom(irc2, "#rw14e"), [...nicks, "_R0Protwo9CB2", "_R0Other9CB2"]);
+      assert.deepEqual(await joinRoom(irc2, "#rw2"), ["_R0Other9CB2"]);
+      irc2.send("LIST #rw14e");
+      assert.deepEqual((await irc2.expect((w) => w[1] === "322", "322")).slice(3, 5), ["#rw14e", "16"]);
+      irc.send(`ISON ${nicks[0]} ${nicks[13]} _R0Nobody0000`);
+      assert.equal((await irc.expect((w) => w[1] === "303", "303")).slice(3).join(" "), `:${nicks[0]} ${nicks[13]}`);
+      // The card's SMUS_SendIP and a challenge to a bot: nothing comes back, not even a 401.
+      irc.send(`PRIVMSG ${nicks[0]} :SMUS_SendIP 0 1`);
+      irc.send(`PRIVMSG ${nicks[0]} :Challenge 0 [#id: ${pro.robotid}, #server: 0, #ip: 0, #rank: 0]`);
+      irc.send("PING check");
+      await irc.expect((w) => w[1] === "PONG", "PONG");
+      assert.ok(!irc.lines.concat(irc2.lines).some((l) => / 401 |SMUS_SendIP|Challenge/.test(l)), irc.lines.join("\n"));
+      irc.ws.close();
+      irc2.ws.close();
     });
 
-    await step("auth: another bot's session or a player's, sent as a worker sends it, claims no bot's robot, nick or address (each refusal's reason)", async () => {
-      const proSid = prop(await mainAsp({ action: "loginmember", membername: "pro@test", password: "pw" }), "sid");
-      await rejectListener("RageBot", rageBot.address, second.sid, "Bot session required");
-      await rejectListener("RageBot", spareBot.address, second.sid, "Reserved bot address");
-      await rejectListener("SpareBot", rageBot.address, second.sid, "Reserved bot address");
-      await rejectListener("SpareBot", "10.0.200.0", second.sid, "Wrong bot address");
-      await rejectListener("RageBot", rageBot.address, proSid, "Bot session required", { query: true });
-      await rejectIrc("_R0RageBot0000", rageBot.address, second.sid, "Bot session required");
-      await rejectIrc("_R0RageBot0000", spareBot.address, second.sid, "Reserved bot address");
-      await rejectIrc("_R0SpareBot0000", "10.0.200.0", second.sid, "Wrong bot address");
-      await rejectIrc("_R0SpareBot0000", "", second.sid, "Wrong bot address");
-      await rejectIrc("_R0RageBot0000", rageBot.address, proSid, "Bot session required", { bearer: null });
-      // A bot's nick needs a ranking digit (a ranked robot, presets.mjs), and its own session.
-      await rejectIrc("_RbRageBot0000", rageBot.address, original.sid, "Ranked robot");
-      await rejectIrc("_R0RageBot0000", rageBot.address, "", "Bot session required", { bearer: null });
-      // A bot session in the query string, or a header that isn't a live session: refused before the upgrade.
-      await rejectListener("SpareBot", spareBot.address, second.sid, 401, { query: true });
-      await rejectListener("SpareBot", spareBot.address, newToken(), 401);
-      const both = await refusal(`${WS}/ws/p2p/listen?user=SpareBot&addr=${spareBot.address}&sid=${second.sid}`, { bearer: second.sid });
-      assert.equal(both.error, "Unexpected server response: 401", "a session in both places");
-      const badAddr = await refusal(`${WS}/ws/irc?addr=10.0.1.0%0D%0Ax`, { bearer: second.sid });
-      assert.equal(badAddr.error, "Unexpected server response: 400");
-      // The lobby's PASS: the header's bot session and no other; a bot session only with the header.
-      await rejectIrc("_R0SpareBot0000", spareBot.address, original.sid, "Use Authorization", { bearer: second.sid });
-      await rejectIrc("_R0SpareBot0000", spareBot.address, second.sid, "Use Authorization", { bearer: null });
-      await rejectIrc("_R0Pro9CB2", "10.66.0.9", proSid, "Use Authorization", { bearer: second.sid });
-      // Another scheme in the Authorization header (a staging site's basic auth): ignored.
-      (await open(`${WS}/ws/irc?addr=10.66.0.9`, { Authorization: "Basic eDp5" })).close();
-    });
-
-    await step("reservations: bot logins, lobby nicks (with or without the _R prefix) and relay addresses are kept for their bot", async () => {
-      assert.equal(prop(await mainAsp({ action: "createmember", membername: "fake@BOT.ROBOTRAGE", password: "pw" }), "err"), "-1");
-      assert.equal(prop(await mainAsp({ action: "loginmember", membername: rageBot.login, password: "pw" }), "err"), "-1");
-      const sid = prop(await mainAsp({ action: "loginmember", membername: "pro@test", password: "pw" }), "sid");
-      assert.ok(sid);
-      await rejectIrc("_R0RageBot9CB2", "10.66.0.2", sid, "Bot session required", { bearer: null });
-      await rejectIrc("_R2Pro9CB2", rageBot.address, sid, "Reserved bot address", { bearer: null });
-      await rejectIrc("RageBot9CB2", "10.66.0.2", "", "Reserved bot nick", { bearer: null });
-      await rejectIrc("_R0Pro9CB2!x@y", "10.66.0.2", sid, "Invalid nickname", { bearer: null });
+    await step("reservations: a bot's nick (exact, another ipcode, without _R) and its robot name on the relay are refused to players; a bot's login can't be used; the Authorization header is ignored", async () => {
+      await rejectIrc("_R0RageBot0000", "10.66.2.1", "", "Reserved bot name");
+      await rejectIrc("_R0RageBot9CB2", "10.66.2.1", pro.sid, "Reserved bot name");
+      await rejectIrc("RageBot9CB2", "10.66.2.1", "", "Reserved bot name");
+      await rejectIrc("_R4Gaussfang0000", "0.0.0.0", "", "Reserved bot name");
       // A "_" the game would read as another character (any two after it): "RageBot" on screen.
-      for (const nick of ["_R0RageBot_zz000", "_R0Rage_3Iot0000", "_R0RageBo_7a0000", "RageBo_6K0000"]) await rejectIrc(nick, "10.66.0.2", sid, "Invalid nickname", { bearer: null });
-      // A robot name with a space, as the game writes it (_20), still joins.
-      const spaced = await playerAccount("spaced@test", "Ro bo");
-      (await playerLobby("_R0Ro_20bo9CB2", "10.66.0.4", spaced.sid)).ws.close();
-      // A robot name with a colon (the game's nick keeps it after the first character) still joins.
-      const colon = await playerAccount("colon@test", "Ro:bo");
-      (await playerLobby("_R0Ro:bo9CB2", "10.66.0.3", colon.sid)).ws.close();
-      await rejectListener("RageBot", rageBot.address, sid, "Bot session required", { query: true });
-      await rejectListener("Pro", rageBot.address, sid, "Reserved bot address", { query: true });
-      // A bot session's other actions: refused like the in-process check.
-      assert.equal(prop(await mainAsp({ action: "getmyrobots", sessionid: original.sid }), "err"), "-1");
+      for (const nick of ["_R0RageBot_zz000", "_R0Rage_3Iot0000"]) await rejectIrc(nick, "10.66.2.1", pro.sid, "Invalid nickname");
+      const listen = await refusal(`${WS}/ws/p2p/listen?addr=10.66.2.2&user=RageBot&sid=${pro.sid}`);
+      assert.deepEqual([listen.code, listen.reason], [1008, "Reserved bot name"]);
+      const host = await open(`${WS}/ws/p2p/listen?addr=10.66.2.3&user=Protwo&sid=${pro.sid}`, { Authorization: `Bearer ${"cd".repeat(32)}` });
+      const { buildMessage } = await import("../server/relay.mjs");
+      const peer = await open(`${WS}/ws/p2p/connect?addr=10.66.2.3`);
+      const closed = once(peer, "close");
+      peer.send(buildMessage({ subject: "Logon", sender: "RageBot", recipients: ["System"], contentString: "logon" }));
+      const [code, reason] = await closed;
+      assert.deepEqual([code, String(reason)], [1008, "Reserved bot name"]);
+      assert.equal(host.readyState, WebSocket.OPEN, "a player's socket with a Bearer header: as without one");
+      host.close();
+      assert.equal(prop(await mainAsp({ action: "loginmember", membername: "ragebot@bot.robotrage", password: "pw" }), "err"), "-1");
+      assert.equal(prop(await mainAsp({ action: "createmember", membername: "fake@BOT.ROBOTRAGE", password: "pw" }), "err"), "-1");
     });
 
-    await step("lobby and relay as a bot uses them: _R<rank><name>0000 in its room, its relay address in SMUS_GetIP, a player's and an unranked robot's challenge reach it, the relay checks senders", async () => {
-      const bot = await botLobby(original);
-      assert.equal(bot.nick, "_R0RageBot0000");
-      bot.send("JOIN #rw14e");
-      await bot.expect((w) => w[1] === "366", "366");
-      const listener = relayClient(await open(`${WS}/ws/p2p/listen?addr=${rageBot.address}&user=RageBot`, { Authorization: `Bearer ${original.sid}` }));
-      pro.sid = prop(await mainAsp({ action: "loginmember", membername: "pro@test", password: "pw" }), "sid");
-      const player = await playerLobby("_R0Pro9CB2", "10.66.1.1", pro.sid);
-      player.send("JOIN #rw14e");
-      const names = await player.expect((w) => w[1] === "353", "353");
-      assert.ok(names.join(" ").includes("_R0RageBot0000"), names.join(" "));
-      // The card's SMUS_SendIP; the bot answers and the server writes in its relay address.
-      player.send("PRIVMSG _R0RageBot0000 :SMUS_SendIP 0 1");
-      await bot.expect((w, l) => l.includes("SMUS_SendIP"), "SMUS_SendIP at the bot");
-      bot.send(`PRIVMSG _R0Pro9CB2 :SMUS_GetIP 0 0.0.0.0_${original.robot.robotid.toString(16).toUpperCase()}`);
-      await player.expect((w, l) => l.endsWith(`SMUS_GetIP 0 10.0.0.0_${original.robot.robotid.toString(16).toUpperCase()}`), "the bot's relay address");
-      // An unranked robot sees the bot and challenges it like anyone.
-      const light = await playerAccount("light@test", "Lighty", { preset: "500" });
-      await rejectIrc("_R0Lighty9CB2", "10.66.2.1", light.sid, "Unranked robot", { bearer: null });
-      const unranked = await playerLobby("_RbLighty9CB2", "10.66.2.1", light.sid);
-      unranked.send("JOIN #rw14e");
-      assert.ok((await unranked.expect((w) => w[1] === "353", "353")).join(" ").includes("_R0RageBot0000"));
-      unranked.send(`PRIVMSG _R0RageBot0000 :Challenge 0 [#id: ${light.robotid}, #server: 0, #ip: "x", #rank: 0]`);
-      const challenge = await bot.expect((w, l) => l.includes("Challenge"), "the unranked robot's challenge at the bot");
-      assert.ok(challenge.join(" ").startsWith(":_RbLighty9CB2!") && challenge.join(" ").includes('#ip: "10.66.2.1"'), challenge.join(" "));
-      assert.equal(prop(await mainAsp({ action: "getrobotall", robotid: light.robotid, sessionid: original.sid }), "preset"), "500");
-      // The player's relay connection to the bot: its own name only, and the bot's likewise.
-      const peer = relayClient(await open(`${WS}/ws/p2p/connect?addr=${rageBot.address}&sid=${pro.sid}`));
-      peer.send("Pro", ["System"], "Logon", "logon");
-      await listener.expect("WaitForNetConnection");
-      peer.send("Pro", ["RageBot"], "ready");
-      await listener.expect("ready");
-      peer.send("SpareBot", ["RageBot"], "ready");
-      assert.deepEqual(await peer.closed, [1008, "wrong sender"]);
-      const peer2 = relayClient(await open(`${WS}/ws/p2p/connect?addr=${rageBot.address}&sid=${pro.sid}`));
-      peer2.send("Pro", ["System"], "Logon", "logon");
-      await waitFor(() => listener.frames.filter((f) => f.subject === "WaitForNetConnection").length >= 2, "the second logon");
-      listener.send("RageBot", ["Pro"], "ready ok");
-      await peer2.expect("ready ok");
-      listener.send("Pro", ["Pro"], "ready ok");
-      assert.deepEqual(await listener.closed, [1008, "wrong sender"]);
-      for (const ws of [bot.ws, player.ws, unranked.ws, peer2.ws]) ws.close();
+    await step("a bot match as the player's tab plays it: getbots gives the bot's robot and level, the player starts the match with the bot as host and reports its rounds, which count at once; first to three; 30 credits; nothing else changes", async () => {
+      const reply = await mainAsp({ action: "getbots" });
+      const rage = Number(reply.match(/\[#robotid: (\d+), #robotname: "RageBot", #level: 0\.2000\]/)?.[1]);
+      assert.ok(rage, reply);
+      assert.match(reply, /^\[#err: 0, #names: \["RageBot", "Tinkerdent", .*"Arcblight"\], #bots: \[\[#robotid: \d+, #robotname: "RageBot", #level: 0\.2000\], \[#robotid: \d+, #robotname: "Tinkerdent", #level: 0\.3000\], /);
+      const description = (server, client) => toLingo({ server, client, servername: "RageBot", clientname: "Protwo", serverip: "RageBot" });
+      const money = async () => Number(prop(await mainAsp({ action: "getrobot", sessionid: pro.sid, robotid: pro.robotid }), "money"));
+      const before = await money();
+      assert.equal(prop(await mainAsp({ action: "setrwgames", sessionid: pro.sid, gamegescription: description(pro.robotid, rage) }), "err"), "-1", "never the bot as the guest");
+      assert.equal(prop(await mainAsp({ action: "setrwgames", gamegescription: description(rage, pro.robotid) }), "err"), "-1", "only with the player's session");
+      assert.equal(prop(await mainAsp({ action: "setrwgames", sessionid: pro.sid, gamegescription: description(rage, pro.robotid) }), "err"), "0");
+      const report = (winner) => mainAsp({ action: "setrobotscore", sessionid: pro.sid, robotid: pro.robotid, user1id: pro.robotid, user2id: rage, winner, checksum: 7 });
+      for (const winner of [pro.robotid, rage, pro.robotid, pro.robotid, pro.robotid]) assert.equal(prop(await report(winner), "err"), "0");
+      assert.equal(game.output().match(/result counted/g)?.length, 4, "three won, one lost; the last report after the end");
+      assert.match(game.output(), /\(a bot: credits only\)/);
+      assert.equal(await money(), before + 30);
+      const card = await mainAsp({ action: "getrobotall", robotid: pro.robotid });
+      assert.match(card, /#score: 0,/);
+      assert.ok(card.includes("[#Win: 0, #lose: 0, #draw: 0]"), card);
     });
 
-    const previousToken = rageBot.token;
     await stop(game);
-    rageBot.token = newToken();
-    writeConfig();
-    game = await startGame(configPath);
-    await step("rotation: a new token keeps both robots; the old token and every old bot session are revoked at the restart", async () => {
-      assert.equal((await requestSession(previousToken)).status, 401);
-      assert.equal((await exchange(rageBot)).robot.robotid, original.robot.robotid);
-      assert.equal((await exchange(spareBot)).robot.robotid, second.robot.robotid);
-      await rejectListener("RageBot", rageBot.address, original.sid, 401);
-      await rejectListener("SpareBot", spareBot.address, second.sid, 401, {});
-      assert.equal(prop(await mainAsp({ action: "setrobotscore", sessionid: second.sid, robotid: second.robot.robotid }), "err"), "18");
+    const rageBot = bots[0];
+    const moved = [{ ...rageBot, tier: 3 }, ...bots.slice(1)];
+    writeConfig(configPath, moved);
+    game = await startGame(configPath, { env: { BOT_ROOM: "#Bots" } });
+    await step("restart: a bot moved to another tier is in the lobby by its new nick and level; BOT_ROOM puts the bots in another room", async () => {
+      const irc = await playerLobby("_R0Protwo9CB2", "10.66.3.1", pro.sid);
+      const names = await joinRoom(irc, "#bots");
+      assert.ok(names.includes("_R3RageBot0000") && !names.includes("_R0RageBot0000"), names.join(" "));
+      assert.equal(names.length, 15);
+      assert.deepEqual(await joinRoom(irc, "#rw14e"), ["_R0Protwo9CB2"]);
+      assert.match(await mainAsp({ action: "getbots" }), new RegExp(`#robotname: "RageBot", #level: ${tierBot(3).level.toFixed(4)}\\]`));
+      irc.ws.close();
     });
     await stop(game);
 
-    await step("a mistake in BOT_CONFIG_FILE, or a clash with the database (a player's robot from before the names were reserved), stops the server with the reason", async () => {
+    await step("a mistake in BOT_CONFIG_FILE, a BOT_ROOM that isn't a channel name, or a clash with the database (a player's robot from before the names were reserved) stops the server with the reason", async () => {
       const path = join(dataDir, "bots-bad.json");
-      writeFileSync(path, JSON.stringify([{ ...JSON.parse(readFileSync(configPath, "utf8"))[0], extra: 1 }]));
+      writeFileSync(path, JSON.stringify([{ ...bots[0], extra: 1 }]));
       await assert.rejects(startGame(path, { failing: true }), /game server exited: [^]*entry 1: unknown fields/);
+      for (const room of ["rw14e", "#rw 14e", "#a,b", `#${"x".repeat(50)}`]) {
+        await assert.rejects(startGame(configPath, { failing: true, env: { BOT_ROOM: room } }), /game server exited: [^]*BOT_ROOM must be an IRC channel name/, room);
+      }
       const dir = join(dataDir, "clash");
       mkdirSync(dir);
       const old = new Store(join(dir, "db.json"));
@@ -766,55 +760,6 @@ async function serverChecks() {
       clearTimeout(old.saveTimer);
       writeFileSync(old.path, JSON.stringify(old.db));
       await assert.rejects(startGame(configPath, { dir, failing: true }), /game server exited: [^]*steelmarrow@bot\.robotrage \(Steelmarrow\): the bot robot name belongs to another account/);
-    });
-
-    await step("limits: fourteen bots from one address reach the lobby and the relay under per-address caps far below their use; a player's sockets from it still meet the caps", async () => {
-      const port = PORT + 50;
-      const dir = join(dataDir, "limits");
-      const path = join(dataDir, "bots-limits.json");
-      writeConfig(path);
-      const server = await startGame(path, { port, dir, env: { WS_PER_ADDRESS: "4", WS_NEW_PER_MIN: "5" } });
-      const http = `http://127.0.0.1:${port}`;
-      const ws = `ws://127.0.0.1:${port}`;
-      const lobbies = [];
-      for (const bot of bots) {
-        const session = await exchange(bot, http);
-        const irc = await botLobby(session, ws);
-        irc.send("JOIN #rw14e");
-        await irc.expect((w) => w[1] === "366", "366");
-        await open(`${ws}/ws/p2p/listen?addr=${session.address}&user=${session.robot.robotname}`, { Authorization: `Bearer ${session.sid}` });
-        lobbies.push(irc);
-      }
-      const last = lobbies.at(-1);
-      last.send("NAMES #rw14e");
-      const listed = (await last.expect((w) => w[1] === "353", "353")).join(" ");
-      for (const bot of bots) assert.ok(listed.includes(`${bot.robotName}0000`), `${bot.robotName} in the room`);
-      const extra = [];
-      await assert.rejects(async () => {
-        for (let i = 0; i < 5; i++) extra.push(await open(`${ws}/ws/irc?addr=10.66.7.${i}`));
-      }, /429/);
-      assert.equal(extra.length, 4, "a player's fifth socket from the bots' address refused");
-      const refused = server.output().match(/ws: \S+ from \S+ refused.*/g) ?? [];
-      assert.equal(refused.length, 1, `only the player's fifth socket refused: ${refused.join("; ")}`);
-      for (const s of sockets) s.close();
-      await stop(server);
-    });
-
-    await step("BOT_SESSION_MS: a bot session's sockets close when it ends (1008 Session expired); then it is gone and a new one works", async () => {
-      const port = PORT + 51;
-      const server = await startGame(configPath, { port, dir: join(dataDir, "expiry"), env: { BOT_SESSION_MS: "1500" } });
-      const http = `http://127.0.0.1:${port}`;
-      const session = await exchange(rageBot, http);
-      assert.ok(session.expires - Date.now() <= 1500);
-      const irc = await botLobby(session, `ws://127.0.0.1:${port}`);
-      const listener = relayClient(await open(`ws://127.0.0.1:${port}/ws/p2p/listen?addr=${session.address}&user=RageBot`, { Authorization: `Bearer ${session.sid}` }));
-      const [ircClose] = await Promise.all([once(irc.ws, "close"), listener.closed]);
-      assert.deepEqual([ircClose[0], String(ircClose[1])], [1008, "Session expired"]);
-      assert.deepEqual(await listener.closed, [1008, "Session expired"]);
-      assert.equal(prop(await mainAsp({ action: "setrobotscore", sessionid: session.sid, robotid: session.robot.robotid }, http), "err"), "18");
-      const renewed = await exchange(rageBot, http);
-      assert.notEqual(renewed.sid, session.sid);
-      await stop(server);
     });
   } finally {
     for (const ws of sockets) ws.terminate();

@@ -99,7 +99,7 @@ APP_DIR=port/web/dist PORT=8080 npm start
 | `PORT`, `ICE_SERVERS`, `ADMIN_TOKEN` | as above |
 | `TRUST_PROXY=cloudflare` | take the client's address from `CF-Connecting-IP`: only behind the tunnel |
 | `SITE_ORIGIN` | the site's public address (`https://example.org`): the pages' canonical links and link previews, `robots.txt` and `sitemap.xml` name it, and pages asked for through the proxy at another address (`http://`, `www.`) redirect to it. Unset, search engines are asked not to index the server (`robots.txt` disallows everything, pages carry `X-Robots-Tag: noindex`) |
-| `BOT_CONFIG_FILE` | optional: the bots an external bot worker plays ([docs/bots.md](docs/bots.md)) |
+| `BOT_CONFIG_FILE` | optional: the bots that sit in the lobby's `BOT_ROOM` (default `#rw14e`); the challenger's own tab plays them ([docs/bots.md](docs/bots.md)) |
 
 The bundle (`/app/`, hashed) is cached for a year, the assets for a day (each movie's
 `index.json` is revalidated on every load), the page and the API not at all; text, fonts
@@ -148,9 +148,9 @@ between two accounts that used the same home network in the last 30 days (an IPv
 one IPv4 address; private addresses don't count) plays unranked, and
 `RANKED_PER_PAIR_PER_HOUR` limits the ranked matches two accounts play each other an hour
 (later ones play unranked; off, 0, by default while there are few players).
-A ranked robot's match with a bot in its ranking band ([docs/bots.md](docs/bots.md)) pays credits only, counted
-the same way (the bot worker reports too), up to `BOT_CREDITS_PER_DAY` (50) an account a
-UTC day.
+A ranked robot's match with a bot in its ranking band ([docs/bots.md](docs/bots.md)) pays credits only,
+on the player's reports alone (the player's tab plays the bot), up to `BOT_CREDITS_PER_DAY`
+(50) an account a UTC day.
 
 **Voids** are kept for a moderator, not decided on. A modified client can still void a
 round it's losing, by reporting the other result or by not reporting while it stays
@@ -254,16 +254,15 @@ robot's owner last used (within 30 minutes), is taken.
 
 Optional AI opponents: fourteen bots, two for each of the lobby's six ranks and a premium
 one in the top two, defined by the game server (`server/bots/`: their accounts, robots,
-fixed scores, driver levels and paint jobs) and played by an external bot worker that
-connects like a player, with a token per bot exchanged for a bot session
-(`POST /api/bot/session`). The worker isn't part of this repository. Bot matches are
-practice: friendlies with no score, credits or wins and losses. Bots aren't on the
-highscore, and the lobby shows them as `[AI] <name>`. `node scripts/provision-bots.mjs`,
-run by the bot's owner, makes the tokens (kept on the worker's host) and `bots.json` (token digests only, for the game server);
-start the game with `docker-compose.bot-server.yml` added. Without `BOT_CONFIG_FILE` only
-the fourteen bot names (no new robot may take them) and the `@bot.robotrage` logins are
-reserved; nothing else changes. See [docs/bots.md](docs/bots.md) for the bot client
-contract and setup.
+fixed scores, driver levels and paint jobs). They sit in one lobby room (`BOT_ROOM`,
+`#rw14e`) with no connection behind them, and the challenger's own tab plays each match,
+hosting the bot (`port/web/src/bots/`). A ranked robot's match with a bot in its ranking
+band pays credits only, up to `BOT_CREDITS_PER_DAY` an account a day; any other is a
+friendly. Bots aren't on the highscore, and the lobby shows them as `[AI] <name>`.
+`node scripts/provision-bots.mjs` writes `bots.json`; start the game with
+`docker-compose.bot-server.yml` added. Without `BOT_CONFIG_FILE` only the fourteen bot
+names (no new robot may take them) and the `@bot.robotrage` logins are reserved; nothing
+else changes. See [docs/bots.md](docs/bots.md).
 
 ## How it fits together
 

@@ -30,8 +30,10 @@
 // latest match between the two robots, voids included (results.mjs), and the match's
 // chat, for a moderator (moderation.mjs); never decided on automatically.
 //
-// Bots (bots/identities.mjs, `bot`; docs/bots.md): server-defined robots played by an
-// external worker with a bot session, which may use only BOT_ACTIONS. A ranked robot's
+// Bots (bots/identities.mjs, `bot`; docs/bots.md): server-defined robots that the
+// challenger's own tab plays, as the match's host. A bot account has no session, so
+// nothing is ever done as a bot: the player's session starts the match (setrwgames,
+// `#server` the bot's robot, `#client` its own) and reports its rounds. A ranked robot's
 // match with a bot pays credits only, up to BOT_CREDITS_PER_DAY an account (results.mjs),
 // and changes no score or stats; a bot's score is its tier's (bots/tiers.mjs), and bots
 // aren't on the highscore.
@@ -75,8 +77,8 @@ export function robotChecksum(propertyList, friendslist, gameStats) {
  * this machine (handleMainAsp's `trusted`); unset (the default), there are none.
  * `kick({ names, address })`: closes the lobby and relay sockets of these robots
  * (lowercased names) or from this address (index.mjs); returns how many.
- * `bot`: the bots (bots/identities.mjs BotIdentities): isBot(robotid), and
- * refused(name, member, address) for the lobby and the relay.
+ * `bot`: the bots (bots/identities.mjs BotIdentities): isBot(robotid), names() and list()
+ * for getbots, and refused(name, member) for the lobby and the relay.
  */
 export function createApi(store, log, { adminToken = "", limits = LIMITS, kick = () => 0, bot = {} } = {}) {
   const isBot = (id) => !!bot.isBot?.(Number(id));
@@ -293,9 +295,11 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
       };
     },
 
-    // The configured bots' robot names, for the port's lobby: "[AI]" labels, challenge texts.
+    // The configured bots, for the port's lobby: #names for the "[AI]" labels and challenge
+    // texts; #bots, each one's robot id, name and driver level (0 easy to 1 hard), for the
+    // tab that plays it (port/web/src/bots/).
     getbots() {
-      return { err: 0, names: bot.names?.() ?? [] };
+      return { err: 0, names: bot.names?.() ?? [], bots: bot.list?.() ?? [] };
     },
 
     // Plain text, not a property list: the client splits it on TAB.
@@ -385,6 +389,9 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
     // The challenge host reports each match it starts, naming both robots
     // (#server, #client). The original sends no session; the port's lobby adds
     // it (gameFixes.matchSession), which lets a start replace a match in progress.
+    // A bot's match is reported by the player, whose tab plays the bot as the host: only
+    // with the session owning #client, and only with the bot as #server (never a bot as
+    // the guest, or two bots).
     setrwgames(p, member) {
       let description;
       try {
@@ -395,17 +402,21 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
       if (!(description instanceof LingoPropList)) return { err: 0 };
       const host = store.robot(description.get("server"));
       const guest = store.robot(description.get("client"));
-      const authenticated = !!member && host?.memberId === member.id;
-      // A bot's match starts only with its own bot session (a bot session starts no one else's).
-      if ((member?.bot || isBot(host?.robotid)) && !authenticated) return { err: -1 };
-      results.start(host, guest, authenticated);
+      if (isBot(guest?.robotid)) return { err: -1 };
+      if (isBot(host?.robotid)) {
+        if (!member || guest?.memberId !== member.id) return { err: -1 };
+        results.start(host, guest, true);
+        return { err: 0 };
+      }
+      results.start(host, guest, !!member && host?.memberId === member.id);
       return { err: 0 };
     },
 
     // After each ranked round: user1id is the sender's robot, user2id its
     // opponent, winner a robot id or 0 for a tie. The original sends only the
     // winner's report (the host's for a tie); the port's arena has both players
-    // report (arenaFixes.bothReport). A round counts once both agree (results.mjs).
+    // report (arenaFixes.bothReport). A round counts once both agree (results.mjs), or, in
+    // a bot match, on the player's report alone (the bot's robot is nobody's own).
     setrobotscore(p, member) {
       const own = ownRobot(p, member);
       const opponent = store.robot(p.user2id);
@@ -643,9 +654,14 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
   // Actions that can be called without a session.
   const PUBLIC = new Set(["createmember", "loginmember", "PingPayMember", "getrobotall", "getbots", "setrwgames", "setrobotmap", "setrobotmapNew", ...ADMIN]);
 
-  /** A session's member, unless the session has expired or its account is banned (then it ends). */
+  /** A session's member, unless the session has expired or its account is banned (then it ends), or is a bot's. */
   function sessionMember(sid) {
     const member = store.memberForSession(sid);
+    // A bot account never logs in (bots/identities.mjs); a session of one is left over.
+    if (member?.bot === true) {
+      store.endSessionsOf(member.name);
+      return undefined;
+    }
     if (member && store.banFor({ account: member.name })) {
       store.endSessionsOf(member.name);
       return undefined;
@@ -688,11 +704,6 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
     } else if (params.sessionid) {
       member = sessionMember(params.sessionid);
     }
-    // A bot session may play, nothing else (no garage, no shop, no account changes).
-    if (member?.bot && !BOT_ACTIONS.has(action)) {
-      log(`main.asp ${action} refused: a bot session (${address})`);
-      return toLingo({ err: -1 });
-    }
     if (member) lastSeen.set(member.id, { address, at: Date.now() });
     // The home networks an account plays from, kept (networks.mjs): against win trading.
     if (member && noteNetwork(member, address)) store.save();
@@ -707,10 +718,10 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
    * For the lobby: a reason to refuse a nick (by its robot's name) with this PASS, or
    * undefined. A PASS that is a live session (the port's lobby, gameFixes.ircAuth) must
    * be the robot's owner's; any other (the original sends an empty PASS, so do old clients
-   * and tools) passes unless IRC_REQUIRE_SESSION. `rankChar`: the nick's rank character;
-   * `address`: the relay address the connection gives (a bot's must be its own).
+   * and tools) passes unless IRC_REQUIRE_SESSION. `rankChar`: the nick's rank character.
+   * A bot's name is nobody's (bots/identities.mjs).
    */
-  function ircRefused(name, pass, { rankChar, address } = {}) {
+  function ircRefused(name, pass, { rankChar } = {}) {
     if (robotBan(name)) return "banned";
     // The nick's rank character: an unranked robot's preset letter, a ranked robot's digit (presets.mjs).
     const named = store.robotByName(String(name ?? "").trim());
@@ -719,7 +730,7 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
       if (problem) return problem;
     }
     const member = pass ? sessionMember(String(pass)) : undefined;
-    const refused = bot.refused?.(name, member, address);
+    const refused = bot.refused?.(name, member);
     if (refused) return refused;
     if (!member) return limits.ircRequireSession ? "Session required" : undefined;
     const robot = store.robotByName(String(name ?? "").trim());
@@ -741,9 +752,8 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
   }
 
   return Object.assign(handleMainAsp, {
-    /** For the relay: a reason to refuse this robot (a banned account's), or undefined. */
-    // `sid`, `address`: a bot's robot only with its bot session, at its relay address (bots/identities.mjs).
-    robotRefused: (name, sid, address) => (robotBan(name) ? "banned" : bot.refused?.(name, sid ? sessionMember(String(sid)) : undefined, address)),
+    /** For the relay: a reason to refuse this robot (a banned account's, a bot's), or undefined. */
+    robotRefused: (name) => (robotBan(name) ? "banned" : bot.refused?.(name)),
     ircRefused,
     sessionOwnsRobot,
     playerLeft,
@@ -751,8 +761,4 @@ export function createApi(store, log, { adminToken = "", limits = LIMITS, kick =
 }
 
 const ADMIN = new Set(["admingrant", "adminkick", "adminban", "adminunban", "adminbans", "adminrecord", "adminreports", "adminreset"]);
-// What a bot session may do: look at robots, start matches it hosts, report rounds (a
-// round of a match that pays credits counts when the player's report agrees: results.mjs),
-// log out.
-const BOT_ACTIONS = new Set(["getrobotall", "getbots", "setrwgames", "setrobotscore", "logoutmember"]);
 const TOO_MANY = Object.freeze({ status: 429, body: "Too many requests; try again later.\n" });

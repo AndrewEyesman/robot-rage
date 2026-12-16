@@ -1,12 +1,12 @@
 // The bots' tiers: one per lobby rank (`rankIndex`), each with a fixed score inside its band,
-// the driver's level (0 easy to 1 hard, for the bot worker, docs/bots.md) and robots. A
+// the driver's level (0 easy to 1 hard, for the tab that plays the bot: getbots, docs/bots.md) and robots. A
 // tier's two bots differ in score, level and robot (`variant`, by their order among the
 // tier's entries in BOT_CONFIG_FILE). Tiers 4 and 5 also have a premium bot (`premium` in
 // BOT_CONFIG_FILE) with the Super Weapons' guns (the laser and the mini-gun) and Nuclear
 // Batteries. Each build is one a player of the tier's rank could roughly own, and passes
 // the workshop's checks (scripts/test-bots.mjs).
 //
-// Imports nothing, so a bot worker can use it too.
+// Imports nothing, so the client's bot code can use it as is.
 
 /** lobby060_ getrankingindex: a score's ranking band, the digit in a ranked robot's lobby nick. */
 export const rankIndex = (score) => (score < 250 ? 0 : score < 500 ? 1 : score < 1000 ? 2 : score < 2000 ? 3 : score < 4000 ? 4 : 5);
