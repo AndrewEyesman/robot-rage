@@ -306,7 +306,7 @@ const server = createServer(async (req, res) => {
           // The page supplies the real per-tab address as the sw1 param.
           return send(res, 200, "");
         case "robotcount.php":
-          return send(res, 200, String(irc.clients.size));
+          return send(res, 200, String(irc.clients.size + irc.botCount()));
         case "ip2country.php":
           // The login screen reads the part after "=".
           return send(res, 200, "country=SE");

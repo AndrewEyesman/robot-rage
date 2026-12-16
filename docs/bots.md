@@ -55,8 +55,9 @@ room's `LIST` count (the room is listed with its bots even when no player is in 
 `ISON`. It never sends anything, never joins or leaves, and a private message to it goes
 nowhere: no reply, no `401`. The tab answers for it before anything is sent (the card's
 `SMUS_SendIP`, a challenge). A room isn't kept for its bots: once its last player leaves it
-is dropped like an empty room, and it lists its bots again on the next `LIST`. Bots aren't
-counted as users online (`265`, `robotcount.php`).
+is dropped like an empty room, and it lists its bots again on the next `LIST`. Bots count as
+users online (`265`, and `robotcount.php` for the entry screen's "Robots in lobby and
+battle"), as they did when a worker logged them in.
 
 Its nick is the one the worker made, the game's `_R` & rank & name & ipcode (robotwars
 `FormatUserName`): rank is `rankIndex(robot.score)`, a digit `0`-`5` (a bot's robot is

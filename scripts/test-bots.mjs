@@ -519,7 +519,7 @@ async function unitChecks() {
     b.send("NICK _R0RageBot0000");
     assert.deepEqual(b.take(), [":robotrage.local 433 _R0Other9CB2 _R0RageBot0000 :Nickname is already in use"]);
     assert.equal(irc.findNick("_R0RageBot0000").bot, true);
-    assert.equal(irc.onlineCount(), 2, "bots aren't users online");
+    assert.equal(irc.onlineCount(), 4, "the two bots count as users online, as when a worker logged them in");
     a.send("PART #RW14E");
     assert.equal(irc.channels.size, 0, "a room with only bots left is dropped");
     a.send("NAMES #rw14e");
@@ -692,6 +692,8 @@ async function serverChecks() {
       assert.deepEqual(await joinRoom(irc2, "#rw2"), ["_R0Other9CB2"]);
       irc2.send("LIST #rw14e");
       assert.deepEqual((await irc2.expect((w) => w[1] === "322", "322")).slice(3, 5), ["#rw14e", "16"]);
+      // The entry screen's "Robots in lobby and battle": the 14 bots and the two lobbies.
+      assert.equal(await (await fetch(`${HTTP}/api/robotcount.php`)).text(), "16");
       irc.send(`ISON ${nicks[0]} ${nicks[13]} _R0Nobody0000`);
       assert.equal((await irc.expect((w) => w[1] === "303", "303")).slice(3).join(" "), `:${nicks[0]} ${nicks[13]}`);
       // The card's SMUS_SendIP and a challenge to a bot: no 401, and only the challenge (from a page older than the in-tab bots) gets an answer, a decline.

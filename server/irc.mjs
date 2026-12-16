@@ -30,7 +30,9 @@
 // players (NAMES and the JOIN reply, LIST counts, ISON), but has no connection: it sends
 // nothing, a private message to it goes nowhere (the challenger's tab plays the bot and
 // answers for it before anything is sent), and it is in no room's member list, so a room
-// with only bots in it is dropped like an empty one. Bots aren't counted as users online.
+// with only bots in it is dropped like an empty one. Bots count as users online (`265`, and
+// robotcount.php for the entry screen's "Robots in lobby and battle"), as they did when a
+// worker logged them in.
 
 import { Bucket, LIMITS } from "./limits.mjs";
 
@@ -231,8 +233,13 @@ export class IrcServer {
     return this.botsIn(this.botRoom.toLowerCase()).find((b) => b.nick.toLowerCase() === lower);
   }
 
+  /** The bots in the lobby, which count as users online. */
+  botCount() {
+    return this.botRoom ? this.botsIn(this.botRoom.toLowerCase()).length : 0;
+  }
+
   onlineCount() {
-    return [...this.clients].filter((c) => c.registered).length;
+    return [...this.clients].filter((c) => c.registered).length + this.botCount();
   }
 
   maybeWelcome(client) {
