@@ -224,10 +224,13 @@ export function createResults(store, log, { onRound, onRecord = () => {}, robot 
    * the robot ids whose accounts the void counts against, as `kind`.
    */
   function voidRound(m, kind, reports, blamed, now) {
+    // A bot match's void is nobody's: one still pending from the worker's days (the worker
+    // reported too) must not count against the player.
+    if (m.bot) blamed = [];
     (m.voids ||= []).push({ at: now, kind, reports, blamed });
     if (m.voids.length > MAX_VOIDS) m.voids.splice(0, m.voids.length - MAX_VOIDS);
     for (const id of blamed) bump(id, kind);
-    log("result void", m.id, kind, blamed.length ? `(${blamed.map(nameOf).join(", ")})` : "(nobody's: the claimant left first)");
+    log("result void", m.id, kind, blamed.length ? `(${blamed.map(nameOf).join(", ")})` : m.bot ? "(nobody's: a bot match)" : "(nobody's: the claimant left first)");
   }
 
   /**

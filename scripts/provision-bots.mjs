@@ -9,9 +9,10 @@
 // The default path is the one docker-compose.bot-server.yml reads. An existing file is
 // kept unless --force. The bots' logins and names stay the same, so their robots carry
 // over; a bots.json from the bot worker's days (with token digests and relay addresses)
-// still loads as it is.
+// still loads as it is, and --force keeps those fields, so a server from before the
+// in-tab bots (a rollback), which needs them, still starts with the new file.
 
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,6 +38,19 @@ const bots = [
   ...NAMES.map((robotName, i) => ({ robotName, tier: Math.floor(i / 2) % TIER_COUNT })),
   ...Object.keys(PREMIUM).map((tier) => ({ robotName: PREMIUM_NAMES[tier], tier: Number(tier), premium: true })),
 ].map(({ robotName, tier, premium }) => ({ login: `${robotName.toLowerCase()}@bot.robotrage`, robotName, tier, ...(premium && { premium }) }));
+
+// The retired worker's fields from the file being replaced, by login.
+let previous = [];
+try {
+  if (existsSync(configPath)) previous = JSON.parse(readFileSync(configPath, "utf8"));
+} catch {
+  // unreadable: nothing to keep
+}
+for (const bot of bots) {
+  const old = Array.isArray(previous) ? previous.find((p) => p?.login === bot.login) : undefined;
+  if (typeof old?.address === "string") bot.address = old.address;
+  if (typeof old?.tokenSha256 === "string") bot.tokenSha256 = old.tokenSha256;
+}
 
 const dir = dirname(configPath);
 if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });

@@ -290,8 +290,13 @@ export class IrcServer {
       return;
     }
     const recipient = this.findNick(target);
-    // A bot answers nothing; its player's tab answers for it before sending.
-    if (recipient?.bot) return;
+    // A bot answers nothing: the player's tab answers for it before sending. A page from
+    // before the bots played in the tab (left open across the deploy) has no bot of its
+    // own, so its challenge is declined rather than left waiting.
+    if (recipient?.bot) {
+      if (text.startsWith("Challenge ")) client.send(`:${recipient.nick}!Shockplay@0.0.0.0 PRIVMSG ${client.nick} :SMUS_DeclineChallenge \r\n`);
+      return;
+    }
     if (recipient?.registered) recipient.send(line);
     else this.reply(client, "401", `${target} :No such nick/channel`);
   }

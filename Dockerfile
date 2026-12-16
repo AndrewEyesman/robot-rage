@@ -9,6 +9,9 @@ WORKDIR /src/port/web
 COPY port/web/package.json port/web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY port/web/ ./
+# The in-tab bots (port/web/src/bots/) share these with the server.
+COPY server/lingo.mjs /src/server/lingo.mjs
+COPY server/bots/tiers.mjs /src/server/bots/tiers.mjs
 RUN npm run build
 
 FROM node:22-slim

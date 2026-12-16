@@ -38,6 +38,7 @@ import { PREMIUM, rankIndex, tierBot, TIERS } from "../server/bots/tiers.mjs";
 import { IrcServer, lobbyNick, robotNameOfNick } from "../server/irc.mjs";
 import { Store } from "../server/store.mjs";
 import { createApi } from "../server/api.mjs";
+import { createResults } from "../server/results.mjs";
 import { loadLimits } from "../server/limits.mjs";
 import { toLingo } from "../server/lingo.mjs";
 import { checkSave, EMPTY_ROBOT, maxArmour, parseRobot, structureProblem, SUPER_PACKS } from "../server/economy.mjs";
@@ -507,11 +508,12 @@ async function unitChecks() {
     assert.ok(a.take().includes(":robotrage.local 322 _R0Pro9CB2 #RW14E 3 :"));
     a.send("ISON _R0RageBot0000 _r4gaussfang0000 _R0Nobody0000");
     assert.deepEqual(a.take(), [":robotrage.local 303 _R0Pro9CB2 :_R0RageBot0000 _r4gaussfang0000"]);
-    // A private message to a bot: no reply, no 401 (the tab answers for the bot before sending).
+    // A private message to a bot: no reply, no 401 (the tab answers for the bot before
+    // sending); a challenge, which only a page from before the in-tab bots sends, declined.
     a.send("PRIVMSG _R0RageBot0000 :SMUS_SendIP 0 1");
     a.send("PRIVMSG _R0RageBot0000 :Challenge 0 [#id: 1, #server: 0, #ip: 0, #rank: 0]");
     a.send("PRIVMSG _R0Nobody0000 :x");
-    assert.deepEqual(a.take(), [":robotrage.local 401 _R0Pro9CB2 _R0Nobody0000 :No such nick/channel"]);
+    assert.deepEqual(a.take(), [":_R0RageBot0000!Shockplay@0.0.0.0 PRIVMSG _R0Pro9CB2 :SMUS_DeclineChallenge ", ":robotrage.local 401 _R0Pro9CB2 _R0Nobody0000 :No such nick/channel"]);
     // Another connection with a bot's nick (index.mjs refuses it earlier; here too) and the bot stays.
     const b = client("_R0Other9CB2", "0.0.0.0");
     b.send("NICK _R0RageBot0000");
@@ -530,6 +532,21 @@ async function unitChecks() {
     const session = plain.connect({ send: (l) => lines.push(l), close: () => {}, address: "10.66.0.2" });
     session.receive("NICK _R0Pro9CB2\r\nUSER x 0 * x\r\nLIST #r*\r\nLIST #rw14e\r\n");
     assert.deepEqual(lines.filter((l) => / 322 /.test(l)), [":robotrage.local 322 _R0Pro9CB2 #rw14e 0 :\r\n"]);
+  });
+
+  await step("a bot's claim left pending from the worker's days expires against nobody: the player's record gets no unanswered round", async () => {
+    const { store, done } = tempStore();
+    const BOT = 1, PLAYER = 2;
+    const results = createResults(store, () => {}, { robot: (id) => ({ robotid: id, memberId: id === BOT ? 100 : 200 }), isBot: (id) => id === BOT });
+    const long = Date.now() - 24 * 3600_000;
+    store.db.matches = {
+      old: { id: "old", host: BOT, guest: PLAYER, started: long, last: long, unranked: true, bot: true, rounds: 0, tally: { [BOT]: { won: 0, lost: 0, draw: 0 }, [PLAYER]: { won: 0, lost: 0, draw: 0 } }, pending: { [BOT]: { winner: BOT, at: long } }, settled: {} },
+    };
+    results.resolveAll();
+    assert.deepEqual(store.db.matches.old.pending, {}, "the claim expired");
+    assert.deepEqual(store.db.matches.old.voids?.[0]?.blamed, []);
+    assert.equal(store.db.records?.[200]?.unanswered ?? 0, 0);
+    done();
   });
 }
 
@@ -677,12 +694,15 @@ async function serverChecks() {
       assert.deepEqual((await irc2.expect((w) => w[1] === "322", "322")).slice(3, 5), ["#rw14e", "16"]);
       irc.send(`ISON ${nicks[0]} ${nicks[13]} _R0Nobody0000`);
       assert.equal((await irc.expect((w) => w[1] === "303", "303")).slice(3).join(" "), `:${nicks[0]} ${nicks[13]}`);
-      // The card's SMUS_SendIP and a challenge to a bot: nothing comes back, not even a 401.
+      // The card's SMUS_SendIP and a challenge to a bot: no 401, and only the challenge (from a page older than the in-tab bots) gets an answer, a decline.
+      const seen = [];
+      irc.ws.on("message", (d) => seen.push(...String(d).split(/\r?\n/).filter(Boolean)));
       irc.send(`PRIVMSG ${nicks[0]} :SMUS_SendIP 0 1`);
       irc.send(`PRIVMSG ${nicks[0]} :Challenge 0 [#id: ${pro.robotid}, #server: 0, #ip: 0, #rank: 0]`);
       irc.send("PING check");
       await irc.expect((w) => w[1] === "PONG", "PONG");
-      assert.ok(!irc.lines.concat(irc2.lines).some((l) => / 401 |SMUS_SendIP|Challenge/.test(l)), irc.lines.join("\n"));
+      assert.deepEqual(seen.filter((l) => !/ PONG /.test(l)), [`:${nicks[0]}!Shockplay@0.0.0.0 PRIVMSG _R0Protwo9CB2 :SMUS_DeclineChallenge `]);
+      assert.ok(!irc2.lines.some((l) => / 401 |SMUS_SendIP|Challenge/.test(l)), irc2.lines.join("\n"));
       irc.ws.close();
       irc2.ws.close();
     });

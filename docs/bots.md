@@ -19,6 +19,14 @@ Until December 2026 an external bot worker played the bots, logging each in with
 gets the API's answer to an unknown one (`[#err: 0]`), the header is ignored, and a bot
 session left in the database is ended at startup and refused if used.
 
+Switching over: stop the worker when the server goes up (nothing logs it in any more) and
+keep `bots.json` as it is. A page left open from before has no bot of its own: the server
+declines its challenges to a bot (`SMUS_DeclineChallenge`) until it is reloaded. A claim a
+bot made before and never matched voids against nobody, as a bot match's always did. To
+roll back, deploy the earlier server with the same `bots.json` (`provision-bots.mjs
+--force` keeps the worker's `address` and `tokenSha256`, which that server needs) and
+start the worker again; a page loaded in between can't play a bot until reloaded.
+
 ## What the server provides
 
 | File | What |
