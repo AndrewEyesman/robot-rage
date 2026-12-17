@@ -987,8 +987,9 @@ class Emp extends Part {
           if (this.pHit === 0) {
             if (dist3(this.robot.pos3(), this.robot2.pos3()) < this.size * 200 && this.size < 40) {
               this.pHit = 1;
+              // Up close it disables too, as the arena does (arenaFixes.empClose).
               if (this.size > 20) this.robot2.emp("scr");
-              else if (this.size > 10) this.robot2.emp("dis");
+              else this.robot2.emp("dis");
               this.pstartTime = a.now();
             }
           } else if (a.now() > 10000 + this.pstartTime) {
@@ -1058,7 +1059,7 @@ export const RANGED_CLASSES = {
   v21: Kamikaze, v22: Regenerator, v24: SpearGun, v26: DiscLauncher, v31: MiniRobot, v35: MiniGun, v36: Emp,
 };
 
-// ---------------------------------------------------------------- createSprite's sprites (channels 100-130)
+// ---------------------------------------------------------------- createSprite's sprites (the pool's channels)
 
 /** A sprite the frame script's createSprite made: its channel, map sprite, and when it started. */
 class Shot {

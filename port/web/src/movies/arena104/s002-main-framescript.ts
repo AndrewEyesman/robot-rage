@@ -97,9 +97,7 @@ export class MainFramescript {
     this.wait = 0;
     this.freeSpriteList = new LList();
     this.removeSpriteList = new LList();
-    for (let i = 100; i <= 130; i++) {
-      this.freeSpriteList.add(i);
-    }
+    for (const i of ARENA_SPRITE_POOL) this.freeSpriteList.add(i);
     this.state = s('init');
     this.pFrameCounter = 0;
     this.pstartTime = the.milliSeconds;
@@ -423,6 +421,8 @@ export class MainFramescript {
         propList(
           s('x'), sp(ps, 'x'), s('y'), sp(ps, 'y'), s('dx'), sp(ps, 'dx'), s('dy'), sp(ps, 'dy'), s('angle'), sp(ps, 'angle'), s('speed'), sp(ps, 'speed'),
           s('keymap'), this.getKeyMap(), s('ip'), G.gMyIP,
+          // This page sends empstate and empclear (docs/port-issues.md #112).
+          s('empsync'), 1,
         ),
         'udp',
         G.gUseUDP,
@@ -794,8 +794,13 @@ export class MainFramescript {
       sendSprite(this.opponentSp, s('receivedEvent'), pget(content, 'x'), pget(content, 'y'), pget(content, 'dx'), pget(content, 'dy'), pget(content, 'angle'), pget(content, 'speed'), lag);
       sendSprite(this.opponentSp, s('keyEvent'), pget(content, 'keymap'), lag);
       sendSprite(this.opponentSp, s('updateDamage'), pget(content, 'ds'));
+    } else if (eq(subject, 'empstate')) {
+      sendSprite(this.opponentSp, s('empSync'), pget(content, 'typ'));
+    } else if (eq(subject, 'empclear')) {
+      sendSprite(this.opponentSp, s('empSyncClear'));
     } else if (eq(subject, 'ready')) {
       G.gOpIP = pget(content, 'ip');
+      G.gOpEmpSync = eq(pget(content, 'empsync'), 1) ? 1 : 0;
       // lag is still VOID here.
       sendSprite(this.opponentSp, s('receivedEvent'), pget(content, 'x'), pget(content, 'y'), pget(content, 'dx'), pget(content, 'dy'), pget(content, 'angle'), pget(content, 'speed'), lag);
       if (this.state === s('waitOpponent') || (arenaFixes.startSync && this.state === s('sendready'))) {
@@ -966,6 +971,18 @@ export function checkTempo(me: TempoState) {
   }
 }
 
+/**
+ * The channels createSprite and createSparkle lend out, first free first. The original lends
+ * 100-130, 31 channels: floor traps stay until they're swept up (two Nail Spreaders alone
+ * drop 50), so a full pool stopped every shot, mine and spark until some went. The port
+ * adds 131-203 and 221-400, around the score's own sprites in 204-220 (the result's
+ * buttons and the chat), which the pool must never lend out (docs/port-issues.md #111).
+ */
+export const ARENA_SPRITE_POOL: readonly number[] = [
+  ...Array.from({ length: 104 }, (_, i) => 100 + i),
+  ...Array.from({ length: 180 }, (_, i) => 221 + i),
+];
+
 interface SpritePool {
   freeSpriteList: LList;
   removeSpriteList: LList;
@@ -975,7 +992,7 @@ export function removeSprite(me: SpritePool, n0: number) {
   me.removeSpriteList.add(n0);
 }
 
-/** A free sprite (100-130) for a shot or mine: its member, matte ink, and its "<name> behavior". */
+/** A free sprite (ARENA_SPRITE_POOL) for a shot or mine: its member, matte ink, and its "<name> behavior". */
 export function createSprite(me: SpritePool, name: string, V: LValue, a1?: LValue, a2?: LValue, a3?: LValue) {
   if (me.freeSpriteList.count === 0) {
     return;

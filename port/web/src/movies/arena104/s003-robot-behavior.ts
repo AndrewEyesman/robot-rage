@@ -29,11 +29,17 @@ import { eq, n, pget, pset, sp as spProp, setSp, world } from './util';
 
 const s = (name: string) => sym(name);
 const rad = (deg: number) => (deg * PI) / 180;
+/** A match against another page (a player's, or a bot's in this tab): robot 2 is the opponent's copy. */
+const networkMatch = () => G.gGamePlace !== s('backyard');
+/** The opponent's page sends empstate and empclear (its "ready" said #empsync: 1); an older page doesn't. */
+const empSynced = () => networkMatch() && n(G.gOpEmpSync) === 1;
 
 export class RobotBehavior extends Behavior {
   sp: number = undefined as unknown as number;
   sp2: number = undefined as unknown as number;
   state: LSymbol | undefined = undefined;
+  /** An EMP this arena applied to the robot and hasn't ended yet (noemp). */
+  empOn = false;
   grav: number = undefined as unknown as number;
   gir: LValue = undefined;
   prestate: LValue = undefined;
@@ -347,6 +353,10 @@ export class RobotBehavior extends Behavior {
       return;
     }
     this.lastKeymap = this.keymap;
+    // The opponent sends the keys it holds, not what they do: a scrambled copy swaps them
+    // as its owner's keyPressed did, so both screens drive and fire alike (#112). The
+    // original's copy drove on unswapped. (scramble sets keymap too.)
+    if (this.robotNumber === 2 && networkMatch() && this.state === s('scrambled')) map = this.scramble(map);
     this.keymap = map;
     if (this.state !== s('stunned')) {
       if (!(this.robotNumber === 1 && spProp(211, 'state') !== s('hidden'))) {
@@ -940,23 +950,54 @@ export class RobotBehavior extends Behavior {
     sendSprite(this.minisp, 'steermini', Keys, this.speed);
   }
 
-  emp(typ: LValue) {
-    if (this.state !== s('fall') && this.state !== s('stop') && this.state !== s('over')) {
-      if (this.state !== s('mini')) {
-        if (typ === s('scr')) {
-          this.state = s('scrambled');
-        } else {
-          this.state = s('stunned');
-        }
-        sendAllSprites('stopshoot');
-      }
-    }
+  // An EMP: both arenas run the wave, each measuring from its own, lagged copy of the
+  // robots, so near a size threshold one screen scrambled the robot, the other disabled it
+  // or did nothing. The target's own arena decides and tells the other (empstate,
+  // empclear), whose copy of the robot follows (docs/port-issues.md #112). Against an
+  // older page, which sends neither, each arena applies the EMP itself, as the original did.
+
+  /** The original's emp: #scr scrambles, anything else disables. Whether the state changed. */
+  private applyEmp(typ: LValue): boolean {
+    if (this.state === s('fall') || this.state === s('stop') || this.state === s('over') || this.state === s('mini')) return false;
+    this.state = lingoString(typ) === 'scr' ? s('scrambled') : s('stunned');
+    sendAllSprites('stopshoot');
+    return true;
   }
 
+  private sendEmpState(subject: string, content: LPropList) {
+    if (this.robotNumber !== 1 || !empSynced()) return;
+    G.muInstance.sendNetMessage(propList(s('recipients'), G.gOpponent, s('subject'), subject, s('content'), content, s('udp'), G.gUseUDP));
+  }
+
+  emp(typ: LValue) {
+    if (this.robotNumber === 2 && empSynced()) return;
+    const tag = lingoString(typ) === 'scr' ? 'scr' : 'dis';
+    if (!this.applyEmp(tag)) return;
+    this.empOn = true;
+    this.sendEmpState('empstate', propList(s('typ'), tag));
+  }
+
+  /** The opponent's arena: its robot was scrambled (#scr) or disabled; this copy follows. */
+  empSync(typ: LValue) {
+    this.applyEmp(typ);
+  }
+
+  /**
+   * The EMP's end. The original's noemp set any state but fall, stop and over to #move,
+   * ending a Mini Car's drive; only the EMP's own state goes here. The opponent hears of
+   * the end even when another state (a flat battery) took the EMP's place.
+   */
   noemp() {
-    if (this.state !== s('fall') && this.state !== s('stop') && this.state !== s('over')) {
-      this.state = s('move');
-    }
+    if (this.robotNumber === 2 && empSynced()) return;
+    if (!this.empOn) return;
+    this.empOn = false;
+    if (this.state === s('stunned') || this.state === s('scrambled')) this.state = s('move');
+    this.sendEmpState('empclear', propList());
+  }
+
+  /** The opponent's arena ended its robot's EMP; this copy follows. */
+  empSyncClear() {
+    if (this.state === s('stunned') || this.state === s('scrambled')) this.state = s('move');
   }
 
   scramble(map1: string): string {

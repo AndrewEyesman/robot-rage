@@ -11,7 +11,7 @@ import { playsound } from '../robotwars/s030-soundscript';
 import { BuildRobot } from '../robotwars/s006-3d-scripts';
 import { CameraScript } from './s007-camera-script';
 import { BuildWorld, UpdateBatteryHeight, UpdatePansarWidth, initWeapons, initWheels, theOVerlay } from './s006-arena-3d';
-import { RecycleSprites, checkTempo, createSparkle, createSprite, keyMap, keyMap2, removeSprite } from './s002-main-framescript';
+import { ARENA_SPRITE_POOL, RecycleSprites, checkTempo, createSparkle, createSprite, keyMap, keyMap2, removeSprite } from './s002-main-framescript';
 import { arenaFixes } from './enhancements';
 import { eq, n, pget, setLinesFontSize, sp, world } from './util';
 
@@ -67,9 +67,7 @@ export class BackyardFramescript {
     this.wait = 0;
     this.freeSpriteList = new LList();
     this.removeSpriteList = new LList();
-    for (let i = 100; i <= 130; i++) {
-      this.freeSpriteList.add(i);
-    }
+    for (const i of ARENA_SPRITE_POOL) this.freeSpriteList.add(i);
     this.pFrameCounter = 0;
     this.pLastFrame = 0;
     this.pSeconds = the.systemDate.seconds;

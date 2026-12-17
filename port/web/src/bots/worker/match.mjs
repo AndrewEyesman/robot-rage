@@ -94,6 +94,8 @@ export class ArenaMatch {
         tie: () => this.result === "nada" && this.makeTie(),
       },
     });
+    // Kept across rounds: the opponent's "ready" can come before this round's arena.
+    this.arena.opEmpSync = !!this.opEmpSync;
     this.driver?.reset?.();
   }
 
@@ -139,7 +141,7 @@ export class ArenaMatch {
         this.lastReceived = now;
         break;
       case "sendready":
-        this.send("ready", { ...position(a.me), keymap: "00000000", ip: "10.0.0.1" });
+        this.send("ready", { ...position(a.me), keymap: "00000000", ip: "10.0.0.1", empsync: 1 });
         this.state = "waitOpponent";
         break;
       case "waitOpponent":
@@ -379,6 +381,8 @@ export class ArenaMatch {
       }
       case "ready":
         opp.receivedEvent(Number(c.x), Number(c.y), Number(c.dx), Number(c.dy), Number(c.angle), Number(c.speed), undefined);
+        this.opEmpSync = Number(c.empsync) === 1;
+        a.opEmpSync = this.opEmpSync;
         // arenaFixes.startSync: player 2 answers in either half of the alternation.
         if ((this.state === "waitOpponent" || this.state === "sendready") && this.role === "guest") {
           this.send("ready ok", { ip: "10.0.0.1" });
@@ -438,6 +442,12 @@ export class ArenaMatch {
         break;
       case "explode":
         a.sendSprite(c.sp, "explode");
+        break;
+      case "empstate":
+        opp.empSync(c.typ);
+        break;
+      case "empclear":
+        opp.empSyncClear();
         break;
       case "NOTIE": {
         const r = a.robots[Number(c.sp)];
