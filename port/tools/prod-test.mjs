@@ -197,6 +197,9 @@ check(/<meta name="description" content="[^"]{60,}"/.test(frontHtml) && frontHtm
 const about = await fetch(`${BASE}/about.html`);
 const aboutHtml = about.ok ? await about.text() : '';
 check(about.ok && aboutHtml.includes(`<link rel="canonical" href="${SITE}/about.html"`) && !aboutHtml.includes('%SITE_ORIGIN%'), '/about.html is served, with its canonical address');
+const privacy = await fetch(`${BASE}/privacy.html`);
+const privacyHtml = privacy.ok ? await privacy.text() : '';
+check(privacy.ok && privacyHtml.includes(`<link rel="canonical" href="${SITE}/privacy.html"`) && !privacyHtml.includes('%SITE_ORIGIN%'), '/privacy.html is served, with its canonical address');
 const robots = await fetch(`${BASE}/robots.txt`);
 check(robots.ok && (await robots.text()).includes(`Sitemap: ${SITE}/sitemap.xml`), 'robots.txt names the sitemap');
 const sitemap = await fetch(`${BASE}/sitemap.xml`);
