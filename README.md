@@ -33,12 +33,12 @@ push and pull request (`.github/workflows/test.yml`).
 
 ## Setup
 
-Requires Node 20+ and Docker. The game files aren't in this repository: you download
-them and extract their assets locally.
+Requires Node 20+ and Docker. The game files aren't in this repository: you need a copy
+of the preserved client, `robotrage.zip`, and extract its assets locally.
 
 ```sh
 npm install
-scripts/fetch-game.sh        # game files -> public/game/ (not in this repo)
+scripts/fetch-game.sh path/to/robotrage.zip   # game files -> public/game/ (not in this repo)
 scripts/build-dirplayer.sh   # dirplayer-rs, whose parsers the extractor uses (~10 min first time)
 docker build -t robotrage-wine-ref docker/wine-reference   # Windows' core fonts, for the extractor
 port/extract.sh              # the game's assets and fonts -> port/assets/
@@ -46,10 +46,10 @@ PORT=8091 npm start          # the game server
 (cd port/web && npm install && npm run dev)   # the port: http://127.0.0.1:8092
 ```
 
-If `scripts/fetch-game.sh` can't download the game files, fetch
-`https://robotrage.pro/robotrage.zip` some other way (a browser, another network) and
-put it at `.cache/download/robotrage.zip`; the script then skips the download and
-checks the hash.
+robotrage.pro, which preserved the client, no longer serves `robotrage.zip` (since
+December 2026), so the script doesn't download it: it checks the copy you give it against
+the hash it was built with (SHA-256 `3aed8e3f2ff23733284f3253cbd00089225b2a54fe05ee80615fde3209066f8b`)
+and keeps it at `.cache/download/robotrage.zip`, so later runs need no argument.
 
 The dev server talks to the game server on port 8091 (`RR_SERVER` changes that).
 Accounts and robots are stored in `data/db.json`.
@@ -70,7 +70,7 @@ The port runs for players from the game server alone, without Vite. The host nee
 game files and the assets extracted from them, made locally and never put in the image:
 
 ```sh
-scripts/fetch-game.sh        # game files -> public/game/
+scripts/fetch-game.sh path/to/robotrage.zip   # game files -> public/game/
 port/extract.sh              # their assets and fonts -> port/assets/ (needs Docker)
 node port/tools/site-shots.mjs   # optional: link-preview and about-page screenshots -> port/assets/site/
 ```
@@ -281,8 +281,8 @@ needed; see `docs/notes.md`.
 ## Credits
 
 - **Raketspel AB and Miniclip**, who made the game.
-- **[robotrage.pro](https://robotrage.pro)**, for preserving the game client:
-  `scripts/fetch-game.sh` downloads their copy.
+- **robotrage.pro**, for preserving the game client: `scripts/fetch-game.sh` unpacks
+  their `robotrage.zip`.
 - **[dirplayer-rs](https://github.com/igorlira/dirplayer-rs)** by @igorlira, the
   Shockwave emulator whose file parsers extract the game's assets and which runs the
   original for comparison.
