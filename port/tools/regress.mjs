@@ -1856,8 +1856,8 @@ async function match(kind) {
   }
   if (kind === 'weapons') {
     // What weapons do to the other player's robot, which Training and the traces can't show
-    // (docs/port-issues.md #92, #93, #95): an EMP disables a robot right next to it on both screens
-    // (arenaFixes.empClose), and turning the Armour Regenerator off leaves the opponent's
+    // (docs/port-issues.md #92, #93, #95, #112): an EMP disables a robot right next to it on both
+    // screens (arenaFixes.empClose; the target's own arena decides and tells the other), and turning the Armour Regenerator off leaves the opponent's
     // own ammo counter alone (arenaFixes.regenOwner). ?quirks=emp,regen fails both. The host's third
     // weapon, Heat-Seeking Missiles, the longest name, takes one line in the client's list of the
     // opponent's weapons (docs/port-issues.md #100). The wind loops, as in the original, by default (#37).
@@ -1869,12 +1869,28 @@ async function match(kind) {
     steps.push('client|@press:v|1000', height, 'client|@press:v|1000', height);
     steps.push(`client|(async () => { const { member } = await import('/src/director/index.ts'); const m = member('oweapon3 text'); return 'names=' + m.text.trim() + ' lines=' + m.lineCount; })()|100`);
     steps.push(`client|(async () => { const d = await import('/src/director/index.ts'); return 'wind=' + Array.from({ length: 8 }, (_, i) => d.sound(i + 1)).some((c) => c.member?.name === 'ambient sound' && c.isBusy()); })()|100`);
+    // 150 sparks at once: more than the original's 31 channels, and none of them in the
+    // score's 204-220 (the result's buttons, the chat) (#111).
+    steps.push(`host|(async () => { const { vector, rgb } = await import('/src/lingo/index.ts'); const p = __player; const sig = () => [204, 205, 206, 207, 208, 211].map((n) => (p.sprite(n).member?.name ?? '-') + '/' + p.sprite(n).scriptInstanceList.length).join(','); const before = sig(); const fs = p.frameScript; const free = fs.freeSpriteList.count; for (let i = 0; i < 150; i++) fs.createSprite('smash', vector(0, -10000, 0), 0, rgb(255, 255, 100)); return 'pool=' + (free - fs.freeSpriteList.count) + ' ' + (before === sig() ? 'kept' : 'changed ' + before + ' -> ' + sig()); })()|100`);
+    // The EMP ends 10 s after it hit, on both screens: the client's arena ends it and tells the host's (#112).
+    const empState = (who) => `${who}|(() => 'emp=' + String(__player.sprite(20).scriptInstanceList.find((b) => b.InitRobot).state))()|100`;
+    steps.push('host|0|9000', empState('host'), empState('client'));
+    // From further off the EMP scrambles (the robots 5000 units apart): the client's robot on
+    // both screens, and the host's copy swaps the client's keys as the client's own robot
+    // does, its weapon keys dropped (#112).
+    const putFar = (who) => `${who}|(() => { for (const [n, x] of [[10, -500], [20, 500]]) Object.assign(__player.sprite(n).scriptInstanceList.find((b) => b.InitRobot), { x, y: 120, angle: 180, dx: 0, dy: 0, speed: 0 }); return 0; })()|300`;
+    steps.push('host|0|2500', putFar('client'), putFar('host'), 'host|@press:x|2500');
+    steps.push(`host|(() => { const b = __player.sprite(20).scriptInstanceList.find((x) => x.InitRobot); const st = String(b.state); b.keyEvent('10001000'); const k = b.keymap; b.keyEvent('00000000'); return 'scr=' + st + ' keys=' + k; })()|100`);
+    steps.push(`client|(() => 'scr=' + String(__player.sprite(20).scriptInstanceList.find((b) => b.InitRobot).state))()|100`);
     const QUERY = [process.env.QUERY, 'hostparts=r3,t3,h2,mb3,b3,v22,v36,v17&hostpos=t,f,t&clientparts=r3,t3,h2,mb3,b3,v4,v37&clientpos=t,f'].filter(Boolean).join('&');
     const r = await arenaMatch('match-weapons', { SECONDS: '14', STEP: steps.join('§'), QUERY });
     const val = [...r.out.matchAll(/^step (?:host|client) .*import.* => "?([^"\n]*)"?$/gm)].map((m) => m[1]);
     const heights = [...r.out.matchAll(/^step client .* => "height=(-?\d+)"$/gm)].map((m) => Number(m[1]));
     const names = r.out.match(/^step client .* => "names=([^"\n]*)"$/m)?.[1] ?? 'no answer';
     const wind = r.out.match(/^step client .* => "wind=(\w+)"$/m)?.[1] ?? 'no answer';
+    const pool = r.out.match(/^step host .* => "pool=([^"\n]*)"$/m)?.[1] ?? 'no answer';
+    const empEnd = [...r.out.matchAll(/^step (?:host|client) .* => "emp=([^"\n]*)"$/gm)].map((m) => m[1]);
+    const scr = [...r.out.matchAll(/^step (?:host|client) .* => "scr=([^"\n]*)"$/gm)].map((m) => m[1]);
     const checks = [
       [started(startStates(r.out)), 'match started'],
       [/slot1=10$/.test(val[0]), `the client's grenades (${val[0]})`],
@@ -1884,6 +1900,9 @@ async function match(kind) {
       [heights.length === 2 && heights.every((y) => Math.abs(y + 530) < 100), `the spy camera leaves the robot on the ground (height ${heights.join(', then ')})`],
       [names === 'Heat-Seeking Missiles lines=1', `the opponent's longest weapon name on one line (${names})`],
       [wind === 'true', `the wind loops in the match (${wind})`],
+      [pool === '150 kept', `150 sparks at once, the score's sprites left alone (${pool})`],
+      [empEnd.length === 2 && empEnd.every((x) => /^#?move$/.test(x)), `the EMP wears off on both screens (${empEnd.join(' | ')})`],
+      [scr.length === 2 && /^#?scrambled keys=01000000$/.test(scr[0]) && /^#?scrambled$/.test(scr[1]), `an EMP from further off scrambles the client's robot on both screens, the host's copy swapping its keys (${scr.join(' | ')})`],
     ];
     return { ok: checks.every((c) => c[0]), out: checks.map(([good, what]) => `  ${good ? 'ok  ' : 'FAIL'} ${what}`).join('\n') };
   }

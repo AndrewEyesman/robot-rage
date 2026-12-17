@@ -6,8 +6,7 @@ import { G, dot, go, member, puppetSprite, sendAllSprites, sendSprite, the } fro
 import { member3d } from '../../director/s3d';
 import { sym } from '../../lingo';
 import { eq } from './util';
-import { arenaSpritePool } from './s002-main-framescript';
-import { arenaFixes } from './enhancements';
+import { ARENA_SPRITE_POOL } from './s002-main-framescript';
 
 // global gUserData, gopponentdata, gPartDescription, gGamePlace, gMatchResult, gMatchscore, gOpponent, world
 
@@ -38,12 +37,7 @@ export class InitRobotInfo {
       }
     }
     sendAllSprites(sym('doneSprite'));
-    if (arenaFixes.spritePool) {
-      for (const i of arenaSpritePool()) puppetSprite(i, 0);
-    } else {
-      for (let i = 100; i <= 140; i++) {
-        puppetSprite(i, 0);
-      }
-    }
+    // The original releases 100-140; the pool's every channel (which covers them) here.
+    for (const i of ARENA_SPRITE_POOL) puppetSprite(i, 0);
   }
 }

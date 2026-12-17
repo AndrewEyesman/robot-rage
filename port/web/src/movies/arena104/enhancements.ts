@@ -93,7 +93,6 @@ export const arenaFixes = {
   batteryTie: !quirks.includes('batt'),
   empClose: !quirks.includes('emp'),
   regenOwner: !quirks.includes('regen'),
-  spritePool: !quirks.includes('sprites'),
 };
 if (!arenaFixes.ambient) mutedSounds.add('ambient sound');
 onSettingChange('smooth', (v) => (arenaView.smooth = v));

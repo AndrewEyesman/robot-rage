@@ -14,7 +14,8 @@
 //     oil), is swapped for the safest alternative;
 //   - keep out of the line of the opponent's loaded guns (flame thrower, laser, mini-gun,
 //     spears, discs): come at it from the side; run from its kamikaze's countdown;
-//   - scrambled by an EMP, press the keys that undo the swap;
+//   - scrambled by an EMP, drive on as if it weren't: the swap throws it off, as it
+//     does a player (docs/port-issues.md #112);
 //   - a drill, saw or rolling pin (its own robot's, server/bots/tiers.mjs): hold its key while the
 //     opponent is near, so it is spun up at contact;
 //   - a laser (premium bots): a press when the opponent is in its reach, in line and
@@ -465,8 +466,6 @@ export class BotDriver {
     // The regenerator: a press turns it on (another would turn it off); it stops when full.
     if (sight.regen) press(keys.v22);
     this.keymap = want;
-    // Scrambled (EMP): left and right, up and down swap on the way in; swapping first undoes it.
-    if (me.state === "scrambled") return `${want[1]}${want[0]}${want[3]}${want[2]}${want.slice(4)}`;
     return want;
   }
 

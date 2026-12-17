@@ -4,7 +4,7 @@
 // sprite pool (createSprite, removeSprite, RecycleSprites), on the hidden 2D map
 // (geometry.mjs). One step() is one frame of the 20 fps match frame: every channel's
 // prepareFrame in order (robot 10, its weapons 12-14, robot 20, its weapons 22-24, then
-// the shots, mines and puddles in 100-130); the frame script's part is the match's
+// the shots, mines and puddles in the pool, POOL); the frame script's part is the match's
 // (match.mjs), which calls checkCollision() and recycle() where the original does.
 //
 // As in every client, the local robot (robotNumber 1, the bot's own) takes damage,
@@ -68,6 +68,7 @@ export class RobotSim {
     this.sp = sp;
     this.sp2 = sp === 10 ? 20 : 10;
     this.robotNumber = local ? 1 : 2;
+    this.empOn = false; // an EMP this side applied and hasn't ended (noemp)
     this.rd = rd;
     this.startPansar = pansar;
     this.state = "init";
@@ -167,6 +168,8 @@ export class RobotSim {
 
   keyEvent(map) {
     this.lastKeymap = this.keymap;
+    // A scrambled copy swaps the opponent's keys as its owner did (arena s003 keyEvent, #112).
+    if (this.robotNumber === 2 && this.state === "scrambled") map = this.scramble(map);
     this.keymap = map;
     if (this.state === "stunned") return;
     for (let place = 1; place <= 3; place++) {
@@ -234,15 +237,44 @@ export class RobotSim {
     Object.assign(this, { x, y, angle });
   }
 
-  /** An EMP: #scr scrambles the keys, anything else stuns. */
-  emp(typ) {
-    if (["fall", "stop", "over"].includes(this.state) || this.state === "mini") return;
+  // An EMP, as the arena does it (s003 emp, empSync, noemp, empSyncClear;
+  // docs/port-issues.md #112): the target's own side decides and tells the other
+  // (empstate, empclear), whose copy of the robot follows; against a page that doesn't
+  // say #empsync in its "ready" (arena.opEmpSync), each side applies it itself.
+
+  /** #scr scrambles the keys, anything else stuns. Whether the state changed. */
+  applyEmp(typ) {
+    if (["fall", "stop", "over", "mini"].includes(this.state)) return false;
     this.state = typ === "scr" ? "scrambled" : "stunned";
     this.arena.sendAllSprites("stopshoot");
+    return true;
   }
 
+  emp(typ) {
+    if (this.robotNumber === 2 && this.arena.opEmpSync) return;
+    const tag = typ === "scr" ? "scr" : "dis";
+    if (!this.applyEmp(tag)) return;
+    this.empOn = true;
+    if (this.robotNumber === 1 && this.arena.opEmpSync) this.arena.send("empstate", { typ: tag });
+  }
+
+  /** The opponent's side: its robot was scrambled or disabled; this copy follows. */
+  empSync(typ) {
+    this.applyEmp(typ);
+  }
+
+  /** The EMP's end: only its own state goes, and the opponent hears of it even when another state took its place. */
   noemp() {
-    if (!["fall", "stop", "over"].includes(this.state)) this.state = "move";
+    if (this.robotNumber === 2 && this.arena.opEmpSync) return;
+    if (!this.empOn) return;
+    this.empOn = false;
+    if (this.state === "stunned" || this.state === "scrambled") this.state = "move";
+    if (this.robotNumber === 1 && this.arena.opEmpSync) this.arena.send("empclear", {});
+  }
+
+  /** The opponent's side ended its robot's EMP; this copy follows. */
+  empSyncClear() {
+    if (this.state === "stunned" || this.state === "scrambled") this.state = "move";
   }
 
   /** Left and right, up and down swapped; no weapons. */
@@ -711,6 +743,11 @@ const WEAPON_CLASSES = { v7: Dagger, v8: Hammer, v10: Spinner, v11: Spinner, v12
 
 // ---------------------------------------------------------------- the arena
 
+// The frame script's sprite pool, arena104 s002 ARENA_SPRITE_POOL: 100-203 and 221-400
+// (the original's 100-130 filled up with floor traps; docs/port-issues.md #111).
+const POOL = [...Array.from({ length: 104 }, (_, i) => 100 + i), ...Array.from({ length: 180 }, (_, i) => 221 + i)];
+const POOL_LAST = POOL[POOL.length - 1];
+
 export class Arena {
   /**
    * `map`: geometry.mjs loadArenaMap or syntheticArenaMap; `robots`: { 10: {rd, pansar},
@@ -726,6 +763,8 @@ export class Arena {
     this.events = events;
     this.local = local;
     this.backyard = false;
+    // The opponent's page sends empstate and empclear (its "ready" said #empsync: 1).
+    this.opEmpSync = false;
     this.dt = 2.0;
     this.gBatt = 0;
     this.gShield = 0;
@@ -733,9 +772,9 @@ export class Arena {
     this.result = "nada";
     this.frame = 0;
     // Every channel with a behavior: the robots (10, 20), their weapons (sp + 2..4), and
-    // what createSprite put in the frame script's pool (100-130, first free first).
+    // what createSprite put in the frame script's pool (POOL, first free first).
     this.channels = new Map();
-    this.freeSprites = Array.from({ length: 31 }, (_, i) => 100 + i);
+    this.freeSprites = [...POOL];
     this.removeList = [];
     this.gPlog = [];
     this.robots = {};
@@ -827,7 +866,7 @@ export class Arena {
   /** One frame: every channel's prepareFrame in order, including channels made during it. */
   step() {
     this.frame++;
-    for (let ch = 1; ch <= 130; ch++) this.channels.get(ch)?.prepareFrame();
+    for (let ch = 1; ch <= POOL_LAST; ch++) this.channels.get(ch)?.prepareFrame();
   }
   /** s002 checkCollision: robot on robot (1 damage each, 400 ms apart), then the local robot and the pit. */
   checkCollision() {
