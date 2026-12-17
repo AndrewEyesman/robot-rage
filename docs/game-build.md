@@ -1,9 +1,10 @@
 # Game build we target
 
-Everything we test against is the robotrage.pro "Robot Rage 2: Rearmed" client, as fetched
+Everything we test against is the robotrage.pro "Robot Rage 2: Rearmed" client, as unpacked
 by `scripts/fetch-game.sh`:
 
-- `https://robotrage.pro/robotrage.zip`,
+- `robotrage.zip`, once served at `https://robotrage.pro/robotrage.zip` (robotrage.pro
+  stopped serving it in December 2026; the script now takes the path to a copy),
   sha256 `3aed8e3f2ff23733284f3253cbd00089225b2a54fe05ee80615fde3209066f8b`
   (zip entries dated 2019-08-28 to 2025-01-01).
 - Its `main.ini` says `version = "version 1.9"` and loads `arena104.dcr`,

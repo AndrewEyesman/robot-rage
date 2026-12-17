@@ -8,7 +8,7 @@ reference the port is checked against.
 
 ## Running it
 
-    scripts/fetch-game.sh          # the game files, into public/game (once)
+    scripts/fetch-game.sh path/to/robotrage.zip   # the game files, into public/game (once)
     port/extract.sh                # their assets, into port/assets (never committed)
     cd port/web && npm install && npm run dev    # http://127.0.0.1:8092
 
